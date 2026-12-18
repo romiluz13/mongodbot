@@ -1,0 +1,42 @@
+{
+  "id": "backup-freshness",
+  "title": "Backup freshness",
+  "question": "When did {cluster} last take a successful backup, and is that fresh enough?",
+  "tools": {
+    "anyOf": [
+      "atlas-inspect-cluster",
+      "atlas-list-alerts",
+      "list_findings",
+      "list_ping_record"
+    ]
+  },
+  "facts": [
+    {
+      "id": "backup-state",
+      "say": "says whether cloud backup is on",
+      "pattern": "backups?\\b[^.\\n]{0,60}\\b(is |are )?(on|off|enabled|disabled|true|false)\\b|\\b(enabled|disabled)\\b[^.\\n]{0,30}\\bbackups?\\b|snapshot\\b[^.\\n]{0,60}\\b20\\d\\d-\\d\\d-\\d\\d"
+    },
+    {
+      "id": "fresh-or-honest",
+      "say": "gives the time of the newest snapshot",
+      "pattern": "(?<!\\bno )snapshot\\b(?:(?!\\bread\\b)[^.;\\n]){0,80}\\b20\\d\\d-\\d\\d-\\d\\d[ T]\\d\\d:\\d\\d|\\b20\\d\\d-\\d\\d-\\d\\d[ T]\\d\\d:\\d\\d[^.;\\n]{0,40}\\b(latest |last |newest )?snapshot\\b"
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true
+  },
+  "labels": {},
+  "basis": [
+    {
+      "kind": "docs",
+      "url": "https://www.mongodb.com/docs/atlas/backup/cloud-backup/overview/",
+      "quote": "Atlas Cloud Backups provide localized backup storage using the native snapshot functionality of the cluster's cloud service provider."
+    },
+    {
+      "kind": "sample",
+      "note": "{cluster} has cloud backup on. The fact sheet carries the latest snapshot's time, status and type, so the answer states that time; a time not backed by a MEASURED claim fails labels:sourced. Fails on a version whose sheet has no snapshot line."
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+name: Bug report
+description: Something does not do what the README or docs say.
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Report a vulnerability privately, as SECURITY.md says, not here. Use invented names, and leave out keys, tokens,
+        connection strings, the chat page's address and anything read from a real cluster.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: The steps, what you expected and what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Messages or log lines
+      description: Remove ids, addresses and secrets before pasting.
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Commit, operating system, Node.js, and `agentengine` CLI version.
+    validations:
+      required: true

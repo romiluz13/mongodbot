@@ -1,0 +1,7 @@
+{
+  "name": "mongodbot-reconcile",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "files": ["index.js", "reconcileCore.js", "executionReader.js", "resultValidator.js", "result.schema.json"]
+}

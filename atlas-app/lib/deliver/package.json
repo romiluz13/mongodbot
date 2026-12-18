@@ -1,0 +1,7 @@
+{
+  "name": "mongodbot-deliver",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "files": ["index.js", "deliverCore.js", "render.js"]
+}

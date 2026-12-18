@@ -1,0 +1,20 @@
+{
+  "clusterId": "a1b2c3d4e5f6071829f00002",
+  "clusterName": "shopcluster",
+  "policies": [
+    {
+      "id": "a1b2c3d4e5f6071829f00003",
+      "policyItems": [
+        { "frequencyInterval": 6, "frequencyType": "hourly", "id": "a1b2c3d4e5f6071829f00001", "retentionUnit": "days", "retentionValue": 7 },
+        { "frequencyInterval": 1, "frequencyType": "daily", "id": "a1b2c3d4e5f6071829f00004", "retentionUnit": "days", "retentionValue": 7 },
+        { "frequencyInterval": 6, "frequencyType": "weekly", "id": "a1b2c3d4e5f6071829f00005", "retentionUnit": "weeks", "retentionValue": 4 },
+        { "frequencyInterval": 40, "frequencyType": "monthly", "id": "a1b2c3d4e5f6071829f00006", "retentionUnit": "months", "retentionValue": 12 },
+        { "frequencyInterval": 12, "frequencyType": "yearly", "id": "a1b2c3d4e5f6071829f00007", "retentionUnit": "years", "retentionValue": 1 }
+      ]
+    }
+  ],
+  "referenceHourOfDay": 19,
+  "referenceMinuteOfHour": 26,
+  "restoreWindowDays": 7,
+  "autoExportEnabled": false
+}

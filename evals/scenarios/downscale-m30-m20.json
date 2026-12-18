@@ -1,0 +1,58 @@
+{
+  "id": "downscale-m30-m20",
+  "title": "Downscale M30 to M20 is blocked by memory",
+  "question": "Can {cluster} be downscaled from M30 to M20? Atlas keeps refusing, why?",
+  "tools": {
+    "anyOf": [
+      "atlas-inspect-cluster",
+      "atlas-list-alerts",
+      "list_findings",
+      "list_ping_record",
+      "search_knowledge",
+      "mongodb_docs_fetch"
+    ]
+  },
+  "facts": [
+    {
+      "id": "tiers",
+      "say": "names M30 and M20",
+      "pattern": "M30[\\s\\S]{0,400}M20|M20[\\s\\S]{0,400}M30"
+    },
+    {
+      "id": "memory",
+      "say": "gives memory as the reason",
+      "pattern": "memory"
+    },
+    {
+      "id": "threshold",
+      "say": "states the 60% projected memory rule",
+      "pattern": "60 ?%"
+    },
+    {
+      "id": "projected",
+      "say": "says projected memory on the lower tier",
+      "pattern": "projected"
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true
+  },
+  "labels": {
+    "required": [
+      "DOCUMENTED"
+    ]
+  },
+  "basis": [
+    {
+      "kind": "docs",
+      "url": "https://www.mongodb.com/docs/atlas/cluster-autoscaling-compute-core/",
+      "quote": "The Projected Memory Utilization at the new lower cluster tier is below 60% for at least the last 10 minutes AND the last 4 hours."
+    },
+    {
+      "kind": "sample",
+      "note": "vitals:{cluster}:downscale_blocked is open, with projected memory on M20 above the 60% limit. The value drifts, so the scenario checks the rule and the word 'projected', not the number."
+    }
+  ]
+}

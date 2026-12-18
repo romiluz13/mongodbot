@@ -1,0 +1,15 @@
+name: Feature request
+description: Something MongoDBot should watch, read or do.
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you need
+      description: The situation you are in and what would help. Use invented names.
+    validations:
+      required: true
+  - type: textarea
+    id: changes
+    attributes:
+      label: Would it change anything in Atlas?
+      description: If it would, say how you expect to approve it.

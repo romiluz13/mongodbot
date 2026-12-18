@@ -1,0 +1,40 @@
+# The weekly update job (src/autoUpdate.mjs). It restarts mongodbot-stack and mongodbot-runner, so those two units are
+# set up first (docs/operating.md, "Running as services, and the weekly update"); then enable this unit's timer.
+# It changes nothing while systemd cannot load either of the two.
+# `pnpm run local:units` writes it for the checkout the command is run from, in place of @CHECKOUT@.
+# The runner's directory is ~/.mongodbot. To keep another one, give this unit and mongodbot-runner.service a drop-in
+# (`systemctl --user edit <unit>`) and export the same variable in your shell profile:
+#   [Service]
+#   Environment=MONGODBOT_LOCAL_DIR=%h/path/to/directory
+# updater.env there is optional to the unit and read only by it: the agent's ATLAS_MCP_CLIENT_ID and
+# ATLAS_MCP_CLIENT_SECRET, which the update uses to read the live tool list. Keep that secret out of secrets.env.
+# It can also hold GITHUB_TOKEN, a token with no permissions: the update then has GitHub's authenticated limit (documented as 5,000 API calls an hour; a
+# token with no permissions was not tried) instead of the 60 an address shares without one, and a run that used them up ends red at its plan step with nothing changed.
+# The update takes the runner's secrets, and GITHUB_TOKEN, out of its environment before it starts any process: only its
+# GitHub reader keeps the token, and sends it to api.github.com alone.
+# Check on the host before enabling: `node -v` under this PATH is 24 or newer, and `pnpm`, `npm`, `git`, `agentengine` are on it.
+[Unit]
+Description=MongoDBot weekly update with rollback
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@CHECKOUT@
+Environment=MONGODBOT_LOCAL_DIR=%h/.mongodbot
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:%h/.local/share/pnpm:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env node --env-file=${MONGODBOT_LOCAL_DIR}/secrets.env --env-file-if-exists=${MONGODBOT_LOCAL_DIR}/updater.env packages/mongodbot-local/src/autoUpdate.mjs
+TimeoutStartSec=2h
+# The update runs every test suite beside the live stack and must never take it down: on 2026-12-06 the kernel's
+# out-of-memory killer killed the stack's database during such a run. The processes that do the heavy work (the install,
+# the build, every suite and the typecheck) each raise their own score to 1000 before they run, so they are the first the
+# kernel kills (src/updateEffects.mjs raisedOom). This unit sets no OOMScoreAdjust: it would reach the update's main
+# process as well, which restarts the stack and checks it, and a killed main process leaves no verdict and no rollback.
+# MemoryMax is the most the update may hold together (past it the kernel kills inside this unit only, and MemoryHigh slows
+# it down first), and OOMPolicy=continue lets the update go on to its rollback when it is a suite that was killed. The
+# update itself also refuses to start while too little memory is available. MemoryHigh and MemoryMax need the memory
+# controller in your user manager: after `systemctl --user daemon-reload`,
+# `systemctl --user show -p MemoryMax mongodbot-update` prints the limit that is in force.
+OOMPolicy=continue
+MemoryHigh=5G
+MemoryMax=6G

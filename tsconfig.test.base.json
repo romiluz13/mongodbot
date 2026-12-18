@@ -1,0 +1,9 @@
+{
+  // Copied from mongodb/agents at 9a5ed12 (Apache-2.0): tsconfig.test.base.json.
+  // Shared options for typechecking tests. Package tsconfig.test.json
+  // files extend their own tsconfig.json and this file, then replace
+  // exclude so test sources are included.
+  "compilerOptions": {
+    "noEmit": true
+  }
+}

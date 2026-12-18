@@ -1,0 +1,53 @@
+{
+  "id": "query-targeting",
+  "title": "Query targeting",
+  "question": "Is query targeting healthy on {cluster}? What do the scanned and returned numbers say?",
+  "tools": {
+    "anyOf": [
+      "atlas-list-alerts",
+      "atlas-get-performance-advisor",
+      "list_findings",
+      "explain",
+      "aggregate",
+      "find"
+    ]
+  },
+  "facts": [
+    {
+      "id": "ratio",
+      "say": "explains the scanned to returned ratio",
+      "pattern": "scanned[^.]{0,80}returned|returned[^.]{0,80}scanned"
+    },
+    {
+      "id": "ideal",
+      "say": "gives the target of about 1, or the 1000 alert threshold",
+      "pattern": "close to 1|about 1\\b|~ ?1\\b|1:1|\\b1000\\b|1,000"
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true
+  },
+  "labels": {
+    "required": [
+      "DOCUMENTED"
+    ]
+  },
+  "basis": [
+    {
+      "kind": "docs",
+      "url": "https://www.mongodb.com/docs/atlas/reference/alert-resolutions/query-targeting/",
+      "quote": "Ideally, the ratio of scanned documents to returned documents should be close to 1. A high ratio negatively impacts query performance."
+    },
+    {
+      "kind": "docs",
+      "url": "https://www.mongodb.com/docs/atlas/reference/alert-resolutions/query-targeting/",
+      "quote": "The default alert uses a 1000:1 threshold."
+    },
+    {
+      "kind": "sample",
+      "note": "The primary's scanned/returned ratio is above 1 with spikes. MongoDBot reads only the Atlas alert (none open), so it may say the metric is not read."
+    }
+  ]
+}

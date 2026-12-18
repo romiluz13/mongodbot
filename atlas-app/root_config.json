@@ -1,0 +1,7 @@
+{
+  "name": "mongodbot",
+  "deployment_model": "LOCAL",
+  "provider_region": "<REPLACE:root.provider_region>",
+  "environment": "",
+  "allowed_request_origins": []
+}

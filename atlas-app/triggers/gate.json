@@ -1,0 +1,15 @@
+{
+  "name": "gate",
+  "type": "SCHEDULED",
+  "disabled": false,
+  "config": {
+    "schedule": "*/5 * * * *"
+  },
+  "event_processors": {
+    "FUNCTION": {
+      "config": {
+        "function_name": "gate"
+      }
+    }
+  }
+}

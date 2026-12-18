@@ -1,0 +1,5 @@
+{
+  "name": "telegramChatId",
+  "from_secret": false,
+  "value": "<REPLACE:telegramChatId>"
+}

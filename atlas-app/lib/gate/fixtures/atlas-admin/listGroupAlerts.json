@@ -1,0 +1,82 @@
+{
+  "operationId": "listGroupAlerts",
+  "docsTitle": "Return All Alerts from One Project",
+  "auth": "Service Account (OAuth2 bearer or HTTP Digest). Minimum role: Project Read Only.",
+  "request": {
+    "method": "GET",
+    "url": "https://cloud.mongodb.com/api/atlas/v2/groups/{groupId}/alerts",
+    "pathParams": {
+      "groupId": "32b6e34b3d91647abb20e7b8"
+    },
+    "query": {
+      "status": "OPEN",
+      "pageNum": 1,
+      "itemsPerPage": 100,
+      "includeCount": true
+    },
+    "queryReference": {
+      "status": "One of TRACKING | OPEN | CLOSED. Omit to return all statuses.",
+      "pageNum": "integer, default 1, minimum 1",
+      "itemsPerPage": "integer, default 100, minimum 1, maximum 500",
+      "includeCount": "boolean, default true",
+      "envelope": "boolean, default false",
+      "pretty": "boolean, default false"
+    },
+    "headers": {
+      "Accept": "application/vnd.atlas.2023-01-01+json"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/vnd.atlas.2023-01-01+json"
+    },
+    "body": {
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/alerts?pageNum=1&itemsPerPage=100",
+          "rel": "self"
+        }
+      ],
+      "results": [
+        {
+          "id": "32b6e34b3d91647abb20e7b8",
+          "alertConfigId": "32b6e34b3d91647abb20e7b8",
+          "groupId": "32b6e34b3d91647abb20e7b8",
+          "orgId": "32b6e34b3d91647abb20e7b8",
+          "eventTypeName": "OUTSIDE_METRIC_THRESHOLD",
+          "status": "OPEN",
+          "severity": "ERROR",
+          "clusterName": "cluster1",
+          "replicaSetName": "event-replica-set",
+          "hostnameAndPort": "cloud-test.mongodb.com:27017",
+          "metricName": "CACHE_BYTES_READ_INTO",
+          "currentValue": {
+            "number": 2300000000,
+            "units": "BYTES"
+          },
+          "created": "2026-11-18T16:13:37Z",
+          "updated": "2026-11-20T22:13:37Z",
+          "lastNotified": "2026-11-20T22:13:37Z",
+          "links": []
+        },
+        {
+          "id": "32b6e34b3d91647abb20e7b9",
+          "alertConfigId": "32b6e34b3d91647abb20e7b8",
+          "groupId": "32b6e34b3d91647abb20e7b8",
+          "orgId": "32b6e34b3d91647abb20e7b8",
+          "eventTypeName": "CLUSTER_MONGOS_IS_MISSING",
+          "status": "CLOSED",
+          "severity": "WARNING",
+          "clusterName": "cluster1",
+          "created": "2026-11-17T10:00:00Z",
+          "updated": "2026-11-18T09:00:00Z",
+          "lastNotified": "2026-11-17T10:05:00Z",
+          "resolved": "2026-11-18T09:00:00Z",
+          "links": []
+        }
+      ],
+      "totalCount": 2
+    }
+  }
+}

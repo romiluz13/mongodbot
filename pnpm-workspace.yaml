@@ -1,0 +1,54 @@
+packages:
+  - "agents/*"
+  - "packages/*"
+
+overrides:
+  # Moves only as one unit with the Agent Engine CLI: the dev container installs
+  # the SDK tarballs of the CLI's base image over the SDK pins.
+  "zod": "4.6.7"
+  "@langchain/core": "1.5.5"
+  "@langchain/langgraph": "1.8.1"
+  "langchain": "1.6.12"
+  "deepagents": "1.17.3"
+  "@langchain/anthropic": "1.6.9"
+  "@langchain/openai": "1.8.8"
+  "@langchain/google-genai": "2.3.10"
+  # mcp-core 3.2.0 and later read server.metrics, which atlas-agents-core 0.2.0
+  # does not provide: agents/mongodbot/src/agent_mongodbot/knowledgeTools.ts does.
+  "@mongodb-js/mcp-tools-assistant": "3.6.0"
+  # GHSA-qmhq-mh7j-xr7c, GHSA-77w5-j825-v4qm (fixed 7.8.0) and GHSA-c5cf-gf4q-92vj (7.9.0): no 6.x release is
+  # patched, runner-shared declares ^6.0.0 and the MCP server's packages resolve 7.7.0.
+  "mongodb": "7.10.1"
+  # GHSA-c475-qrg2-pj4r (fixed 6.2.1), GHSA-r4jh-29pc-gfqr (6.2.3) and
+  # GHSA-5pm8-86m8-9m6r (6.2.4): get-uri 6.0.5 declares basic-ftp ^5.0.2.
+  "basic-ftp": "6.2.6"
+  # GHSA-w5hq-g745-h8pq (fixed 11.1.1): @langchain/cerebras 1.0.4 declares uuid ^10.
+  "uuid": "14.0.3"
+  "@opentelemetry/api": "1.10.0"
+  # GHSA-8988-4f7v-96qf: below 2.8.0 inbound W3C baggage is read without limits,
+  # and exporter-trace-otlp-proto 0.205.0 pins 2.1.0. Stays on 2.x for the same reason.
+  "@opentelemetry/core": "2.12.1"
+  # The agent declares a file: dependency so the npm install inside
+  # `agentengine dev up` can parse package.json; pnpm links the workspace copy.
+  "@mongodbot/agent": "workspace:*"
+
+allowBuilds:
+  esbuild: true
+  # Transitive OpenTelemetry dependency. Its postinstall only warns about
+  # versionScheme and is not required to load the package.
+  protobufjs: false
+  # Native optional deps of @mongodb-js/mcp-fetch / devtools-proxy-support.
+  # Direct HTTPS to knowledge.mongodb.com does not need them.
+  "@modelcontextprotocol/ext-apps": false
+  cpu-features: false
+  "@mongodb-js/macos-export-certificate-and-key": false
+  ssh2: false
+  win-export-certificate-and-key: false
+  # Optional native deps of mongodb-mcp-server and its driver (Kerberos, field level encryption, OS DNS), none used here.
+  kerberos: false
+  mongodb-client-encryption: false
+  os-dns-native: false
+
+# Minutes a release must have been published before pnpm takes it; set here, pnpm
+# holds it strictly (pnpm.io/settings/dependency-resolution).
+minimumReleaseAge: 1440

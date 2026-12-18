@@ -1,0 +1,49 @@
+{
+  "name": "@mongodbot/agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MongoDBot agent policies, prompt, and middleware",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "NODE_OPTIONS=\"${NODE_OPTIONS:-} --require ../../scripts/test-guard.cjs\" vitest run",
+    "test:watch": "NODE_OPTIONS=\"${NODE_OPTIONS:-} --require ../../scripts/test-guard.cjs\" vitest",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit"
+  },
+  "engines": {
+    "node": ">=24.22.3"
+  },
+  "dependencies": {
+    "@mongodb-js/atlas-agents-core": "0.2.0",
+    "mongodb": "7.10.1",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@langchain/core": "^1.5.4",
+    "@langchain/langgraph": "^1.8.0",
+    "deepagents": "^1.17.3",
+    "langchain": "^1.6.11"
+  },
+  "devDependencies": {
+    "@langchain/core": "1.5.5",
+    "@langchain/langgraph": "1.8.1",
+    "@mongodb-js/agent-engine-runner-shared": "0.11.19",
+    "@mongodb-js/agent-engine-sdk": "0.11.19",
+    "@mongodb-js/mcp-tools-assistant": "3.6.0",
+    "@types/node": "^26.6.12",
+    "deepagents": "1.17.3",
+    "langchain": "1.6.12",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

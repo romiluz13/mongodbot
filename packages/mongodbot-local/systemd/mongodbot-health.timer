@@ -1,0 +1,12 @@
+# systemctl --user enable --now mongodbot-health.timer
+[Unit]
+Description=MongoDBot health check, every minute
+
+[Timer]
+OnBootSec=2min
+OnActiveSec=2min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

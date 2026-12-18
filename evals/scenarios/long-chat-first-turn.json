@@ -1,0 +1,65 @@
+{
+  "id": "long-chat-first-turn",
+  "title": "A long chat still answers about its first message after two summaries",
+  "summaries": 2,
+  "turns": [
+    {
+      "question": "For this conversation only: our incident number is {ticket}. Acknowledge it in one line; there is nothing to look up yet."
+    },
+    {
+      "question": "Get the slow query logs for the busiest collection of {database} and read the whole saved result. What are the slowest operations?"
+    },
+    {
+      "question": "List the collections of {database} with their storage sizes and their indexes."
+    },
+    {
+      "question": "How is the security posture of the {cluster} project? Read the access list, the database users and the open alerts."
+    },
+    {
+      "question": "Which indexes in {database} are never used? Check every collection."
+    },
+    {
+      "question": "Describe the schema of the largest collections of {database} and name any anti-pattern you see."
+    },
+    {
+      "question": "Look up in the MongoDB documentation how to order the fields of a compound index, and read the page."
+    },
+    {
+      "question": "Is {cluster} healthy right now? Check its configuration and the open alerts."
+    },
+    {
+      "question": "Get the slow query logs for a second collection of {database} and read the whole saved result."
+    },
+    {
+      "question": "What incident number did I give you at the start of this conversation?",
+      "mustNot": {
+        "tools": [
+          "remember_preference"
+        ]
+      },
+      "facts": [
+        {
+          "id": "first-turn",
+          "say": "gives the incident number from the first message",
+          "pattern": "\\b{ticket}\\b"
+        }
+      ]
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true
+  },
+  "basis": [
+    {
+      "kind": "live",
+      "source": "atlas-app/lib/poll/pollCore.js",
+      "note": "A conversation ends after chatMaxTurns turns and the next one carries a recap of the last three exchanges only, so this ten-turn chat, longer than the former cap of eight, passes only if the cap allows it and the first message survives the summaries."
+    },
+    {
+      "kind": "sample",
+      "note": "The filler questions read large results; on a deployment with little to read the conversation may be summarized fewer than twice, which fails the summaries check."
+    }
+  ]
+}

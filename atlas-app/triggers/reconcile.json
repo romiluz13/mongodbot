@@ -1,0 +1,15 @@
+{
+  "name": "reconcile",
+  "type": "SCHEDULED",
+  "disabled": false,
+  "config": {
+    "schedule": "* * * * *"
+  },
+  "event_processors": {
+    "FUNCTION": {
+      "config": {
+        "function_name": "reconcile"
+      }
+    }
+  }
+}

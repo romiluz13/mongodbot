@@ -1,0 +1,15 @@
+{
+  "name": "brief",
+  "type": "SCHEDULED",
+  "disabled": false,
+  "config": {
+    "schedule": "*/15 * * * *"
+  },
+  "event_processors": {
+    "FUNCTION": {
+      "config": {
+        "function_name": "brief"
+      }
+    }
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "_telegram": "stand-in",
+  "_scratchDatabases": ["mongodbot_scratch"],
+  "_gatedWrites": {
+    "streams": { "enabled": false, "tiers": ["SP2"], "regions": ["AWS/VIRGINIA_USA"] },
+    "clusters": { "enabled": false, "tiers": ["M10"], "regions": ["AWS/US_EAST_1"], "freeRegions": ["US_EAST_1"] },
+    "sampleData": { "enabled": false },
+    "projects": { "enabled": false, "organizationId": "" },
+    "upgrades": { "enabled": false, "tiers": ["M10"] },
+    "pauseResume": { "enabled": false }
+  },
+  "_localServer": { "enabled": false },
+  "_memoryCanary": false,
+  "gateConfig": {
+    "groupId": "<REPLACE:24-hex id of the Atlas project to watch>",
+    "clusterName": "<REPLACE:name of the cluster to watch>",
+    "databaseName": "<REPLACE:name of the database to watch>",
+    "timeZone": "UTC"
+  },
+  "atlasSignalClientId": "<REPLACE:client id of the Atlas service account that reads the project>",
+  "invokeConfig": {
+    "projectId": "<REPLACE:project id in the Invoke URL that pnpm run local:stack prints>",
+    "workspaceId": "<REPLACE:workspace part of the same Invoke URL>",
+    "apiVersion": "2026-09-20-preview",
+    "idleTimeoutMs": 30000,
+    "absoluteTimeoutMs": 60000,
+    "maxBytes": 262144
+  },
+  "agentEngineClientId": "local-stub",
+  "agentEngineClientSecret": "local-stub",
+  "pollConfig": {
+    "chatId": "<REPLACE:your Telegram chat id, read only in real mode>",
+    "userId": "<REPLACE:your Telegram user id, read only in real mode>",
+    "leaseSeconds": 330
+  },
+  "telegramChatId": "<REPLACE:your Telegram chat id, read only in real mode>",
+  "deliverConfig": {},
+  "reconcileConfig": {}
+}

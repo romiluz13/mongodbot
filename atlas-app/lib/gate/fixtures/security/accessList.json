@@ -1,0 +1,46 @@
+{
+  "links": [
+    {
+      "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/accessList?includeCount=true&pageNum=1&itemsPerPage=100",
+      "rel": "self"
+    }
+  ],
+  "results": [
+    {
+      "cidrBlock": "203.0.113.10/32",
+      "comment": "load test host; remove at campaign teardown",
+      "groupId": "32b6e34b3d91647abb20e7b8",
+      "ipAddress": "203.0.113.10",
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/accessList/203.0.113.10%2F32",
+          "rel": "self"
+        }
+      ]
+    },
+    {
+      "cidrBlock": "203.0.113.20/32",
+      "comment": "Created as part of the Auto Setup process",
+      "groupId": "32b6e34b3d91647abb20e7b8",
+      "ipAddress": "203.0.113.20",
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/accessList/203.0.113.20%2F32",
+          "rel": "self"
+        }
+      ]
+    },
+    {
+      "cidrBlock": "0.0.0.0/0",
+      "comment": "",
+      "groupId": "32b6e34b3d91647abb20e7b8",
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/accessList/0.0.0.0%2F0",
+          "rel": "self"
+        }
+      ]
+    }
+  ],
+  "totalCount": 3
+}

@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "result": {
+    "message_id": 43,
+    "from": {
+      "id": 200000001,
+      "is_bot": true,
+      "first_name": "MongoDBot",
+      "username": "mongodbot_bot"
+    },
+    "chat": {
+      "id": 100000001,
+      "type": "private",
+      "first_name": "Owner",
+      "username": "owner"
+    },
+    "date": 1732147260,
+    "text": "hello"
+  }
+}

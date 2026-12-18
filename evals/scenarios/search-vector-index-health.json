@@ -1,0 +1,52 @@
+{
+  "id": "search-vector-index-health",
+  "title": "Atlas Search and vector index health",
+  "question": "Are my Atlas Search and vector search indexes on {cluster} healthy?",
+  "tools": {
+    "anyOf": [
+      "aggregate",
+      "collection-indexes",
+      "list_findings",
+      "atlas-inspect-cluster"
+    ]
+  },
+  "facts": [
+    {
+      "id": "status",
+      "say": "reports an index status as Atlas or the server names it, or that there are 0",
+      "pattern": "\\b(STEADY|READY|PENDING|BUILDING|FAILED|STALE)\\b|\\b[Qq]ueryable\\b\\W+(is )?true\\b|\\b(0|[Zz]ero|[Nn]o) (Atlas )?([Ss]earch|[Vv]ector)\\b[^.\\n]{0,40}\\bindex(es)? (exist|are defined|is defined|were returned)|\\b(0|[Zz]ero) (Atlas )?([Ss]earch|[Vv]ector)\\b[^.\\n]{0,40}\\bindex(es)?\\b",
+      "flags": ""
+    },
+    {
+      "id": "kinds",
+      "say": "covers both search and vector indexes",
+      "pattern": "vector[\\s\\S]{0,400}(search|text)|(search|text)[\\s\\S]{0,400}vector"
+    },
+    {
+      "id": "which-indexes",
+      "say": "says how many indexes it checked or names where they are",
+      "pattern": "\\b(\\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\b[ \\w$-]{0,50}?\\bindex(es)?\\b|\\bindex(es)?\\b[^.\\n]{0,60}\\b[a-z0-9]+(_[a-z0-9]+)+\\b"
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true
+  },
+  "labels": {
+    "required": [
+      "MEASURED"
+    ]
+  },
+  "basis": [
+    {
+      "kind": "docs",
+      "url": "https://www.mongodb.com/docs/manual/reference/operator/aggregation/listSearchIndexes/",
+      "quote": "READY: The index is ready and can support queries. An index in the READY state is always queryable."
+    },
+    {
+      "kind": "sample",
+      "note": "Any deployment: the answer has to say which or how many search and vector indexes it checked and their status (STEADY is the Atlas API wording), or that there are 0. Which names are right depends on the deployment, so none is required."
+    }
+  ]
+}

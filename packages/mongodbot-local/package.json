@@ -1,0 +1,27 @@
+{
+  "name": "@mongodbot/local",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MongoDBot local runner: runs the shipped Atlas Functions on their trigger schedules under Node 10.18.1 against the local stack's MongoDB",
+  "type": "module",
+  "scripts": {
+    "test": "node --require ../../scripts/test-guard.cjs --test --test-concurrency=1 \"src/**/*.test.mjs\"",
+    "doctor": "node src/doctor.mjs",
+    "onboard": "node src/guide.mjs",
+    "setup": "node src/setup.mjs",
+    "start": "node --env-file=\"${MONGODBOT_LOCAL_DIR:-$HOME/.mongodbot}/secrets.env\" src/start.mjs",
+    "stop": "node src/stop.mjs",
+    "confirm-telegram": "node src/telegramNotify.mjs",
+    "stack": "node src/stackCopy.mjs up",
+    "stack:stop": "node src/stackCopy.mjs stop",
+    "pin-catalogue": "node src/autoUpdate.mjs --pin-catalogue",
+    "units": "node src/units.mjs"
+  },
+  "engines": {
+    "node": ">=24.22.3"
+  },
+  "dependencies": {
+    "mongodb": "7.10.1",
+    "mongodb-mcp-server": "3.6.0"
+  }
+}

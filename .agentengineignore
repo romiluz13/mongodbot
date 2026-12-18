@@ -1,0 +1,62 @@
+# .agentengineignore — files left out of the source archive uploaded by 'agentengine build'.
+# Read from the archive root (the repo/workspace root for monorepos).
+# Uses standard .gitignore syntax (globs, **, !negation); edit to fit your project.
+# .env / .env.* files, *.pem / *.key secrets, and the .git directory are always
+# excluded and cannot be re-included, even if you delete this file or add a
+# negation for them here.
+
+# Version control
+.git
+
+# Python
+.venv*
+__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+*.pyc
+
+# Node
+node_modules
+.pnpm-store
+
+# Build output
+dist
+build
+
+# Local env files
+.env
+.env.*
+
+# Agentic local state
+.agentengine
+
+# OS junk
+.DS_Store
+
+# Secrets and install values. The build upload does not read .gitignore, so what
+# git is told to leave out is listed here too (scripts/agentengineignore.test.mjs).
+secrets.env
+*.out
+.mcp-credentials.json
+mcp-config.json
+mcp-config*.json
+mcp-secret.json
+values.json
+.local-run/
+.env*
+.vercel
+.langgraph_api/
+.agents/
+.claude/
+npm-debug.log*
+yarn-error.log*
+results/
+.astro/
+
+# Keys & certificates (also always excluded as an un-removable floor)
+*.pem
+*.key
+
+# The public site is not part of the agent.
+site/

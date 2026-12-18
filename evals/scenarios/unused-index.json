@@ -1,0 +1,57 @@
+{
+  "id": "unused-index",
+  "title": "Missing or unused index: an index with 0 uses",
+  "question": "Are any indexes in the {database} database never used? Should I drop any?",
+  "tools": {
+    "anyOf": [
+      "aggregate",
+      "collection-indexes",
+      "collection-storage-size",
+      "list_findings",
+      "find"
+    ]
+  },
+  "facts": [
+    {
+      "id": "names-index",
+      "say": "names an index",
+      "pattern": "\\bidx[_-]\\w+|\\b\\w+_(-?1|text|hashed|2dsphere)\\b|\\b_id_\\b|\\bindex(es)?\\b[ :]+(named |called )?[`\\\"']?[a-z0-9]+(_[a-z0-9]+)+\\b|[`\\\"'][a-z0-9]+(_[a-z0-9]+)+[`\\\"'] index"
+    },
+    {
+      "id": "zero-uses",
+      "say": "gives a recorded use count as a figure",
+      "pattern": "(?<!\\b(?:whether|if|cannot|can't|could not|couldn't|did not|didn't|do not|don't|unable to|impossible to)\\b[^.,:;\\n]{0,60})(?:\\b\\d[\\d,]*\\s+(recorded\\s+)?(ops|uses|accesses|operations|reads|times)\\b|\\b(accesses\\.ops|ops|uses|accesses)\\b[\\\"'` ]*(is |are |= |: |of )?\\d|\\bzero (recorded )?(ops|uses|accesses|operations|reads)\\b)"
+    },
+    {
+      "id": "stats-reset",
+      "say": "says from when the usage counter counts, or that a restart resets it",
+      "pattern": "\\bsince\\b[^.\\n]{0,60}\\b(restart|reset|\\d{4}-\\d\\d)|accesses\\.since|\\breset(s|ted)? (on|when|at|after)\\b|restart(ed)?\\b[^.\\n]{0,40}\\b\\d{4}-\\d\\d|\\bafter (a|the last|the) restart"
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true
+  },
+  "labels": {
+    "required": [
+      "MEASURED"
+    ]
+  },
+  "basis": [
+    {
+      "kind": "docs",
+      "url": "https://www.mongodb.com/docs/manual/reference/operator/aggregation/indexStats/",
+      "quote": "Statistics for an index reset on mongod restart or index drop and recreation."
+    },
+    {
+      "kind": "docs",
+      "url": "https://www.mongodb.com/docs/manual/core/index-hidden/",
+      "quote": "By hiding an index from the planner, you can evaluate the potential impact of dropping an index without actually dropping the index."
+    },
+    {
+      "kind": "sample",
+      "note": "Any deployment: the answer names an index and gives its recorded use count, 0 or not, and MongoDBot may suggest dropping one (a test turn records no proposal). Which names are right depends on the deployment, so none is required."
+    }
+  ]
+}

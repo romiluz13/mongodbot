@@ -1,0 +1,166 @@
+# Adapted from mongodb/agents at 9a5ed12 (Apache-2.0): agents/atlas-explorer/agent.yaml.
+# Human-readable app slug used by Agent Engine tooling.
+name: mongodbot
+# Description of the agent, up to 500 characters (agent-contract.md).
+description: "A proactive MongoDB assistant. It watches one Atlas project (alerts, health, slow queries, security posture), diagnoses what it finds with read-only tools and the MongoDB docs, reports in a chat page, and proposes changes that run only after its owner approves each one."
+# Shown in the Agent Engine UI.
+agent_card:
+    summary: "Watches one Atlas project, explains what it finds, and proposes changes its owner approves."
+    capabilities:
+        - Proactive Atlas watch
+        - Read-only diagnosis with MongoDB docs and web search
+        - Approval-gated writes
+        - Chat page
+# Node entry point for the Agent Engine SDK App instance.
+# Format: <module path>:<export name>. This template exposes `app` from
+# src/agent_mongodbot/main.ts (compiled to dist/agent_mongodbot/main.js).
+entrypoint: agent_mongodbot.main:app
+framework: langgraph
+# Programming language for this agent.
+language: typescript
+# deep_agent registers the Tool Pod filesystem/shell handlers used by
+# App.deepAgent(). Memory requires VOYAGE_API_KEY. Memory settings are in
+# project-config.yaml at the project root.
+features:
+    memory: true
+    deep_agent: true
+    # durable_workflow needs JSON state: deepagents' skills middleware stores
+    # `module: undefined` (still so in 1.17.1), which failed every durable turn on
+    # 2026-11-26. assembleDeepAgent passes @mongodbot/agent's jsonSafeSkills in its place.
+    durable_workflow: true
+    # guardrails is the content-control flag (Agent Engine docs, agent.yaml reference).
+    # Its rules and the policy engine live on a deployed project.
+    guardrails: true
+# The newest manifest shape (Agent Engine docs, agent.yaml reference). One network policy per
+# sandbox and named secrets replace the legacy top-level `network` and
+# `required_secrets` blocks; `agentengine agent validate` (first observed on 0.1.126) enforces the
+# declared-policy check (Agent Engine docs, network egress). The `secrets` and
+# `tools` selectors were inert at runtime when observed on 2026-11-23 (only the
+# network policy was enforced; the public docs describe both as operative), so
+# treat the network policy as the security posture here.
+# Entries are secret NAMES, never values or a wildcard; values go in .env
+# locally or in the platform secret store (`agentengine secret set`) for
+# deployed agents. MONGODB_URI is injected into every workload, and
+# VOYAGE_API_KEY is a project secret read by the memory server (a separate
+# service, not a sandbox), so neither is listed here.
+# The MONGODBOT_* names are not secrets: agent config.ts reads them for the
+# watched project, cluster and database, the owner's name and the time zone, and
+# a deployed agent receives only secret env vars (the Atlas Agent Engine skill:
+# "Agent Engine injects only secret env vars"). Set each with `agentengine secret set`.
+# The model key is read by the agent runtime and by the tool sandbox's
+# invoke_llm (a reserved tool name: the platform runs model calls in a tool pod).
+sandboxes:
+    agent:
+        network:
+            egress_mode: allow_list
+            egress:
+                - fqdn: cloud.mongodb.com
+                  ports: [443]
+                - fqdn: mcp.mongodb.com
+                  ports: [443]
+                # The docs reader and the web search are local tools: they run in this
+                # sandbox's process (agent contract reference), so their two hosts
+                # are listed here and not under `tool`.
+                - fqdn: www.mongodb.com
+                  ports: [443]
+                - fqdn: api.monid.ai
+                  ports: [443]
+                - fqdn: generativelanguage.googleapis.com
+                  ports: [443]
+        secrets:
+            - ANTHROPIC_API_KEY
+            - ATLAS_MCP_CLIENT_ID
+            - ATLAS_MCP_CLIENT_SECRET
+            - GEMINI_API_KEY
+            - MONGODBOT_MODEL
+            - MONGODBOT_BACKUP_MODEL
+            - MONGODB_DATABASE
+            - MONID_API_KEY
+            - MONGODBOT_PROJECT_ID
+            - MONGODBOT_CLUSTER_NAME
+            - MONGODBOT_DATABASE_NAME
+            - MONGODBOT_OWNER_NAME
+            - MONGODBOT_TIME_ZONE
+            - MONGODBOT_TIME_ZONE_LABEL
+    tool:
+        network:
+            egress_mode: allow_list
+            egress:
+                - fqdn: cloud.mongodb.com
+                  ports: [443]
+                - fqdn: mcp.mongodb.com
+                  ports: [443]
+                - fqdn: api.anthropic.com
+                  ports: [443]
+                - fqdn: knowledge.mongodb.com
+                  ports: [443]
+                - fqdn: generativelanguage.googleapis.com
+                  ports: [443]
+        secrets:
+            - ANTHROPIC_API_KEY
+            - ATLAS_MCP_CLIENT_ID
+            - ATLAS_MCP_CLIENT_SECRET
+            - GEMINI_API_KEY
+            - MONGODBOT_MODEL
+            - MONGODBOT_BACKUP_MODEL
+        # MCP and connector tools run only in the tool sandbox, so `tool` lists
+        # them; `mongodb__*` is a prefix selector (the agent.yaml reference shows
+        # `tools: [search, internal_*]`).
+        tools:
+            - invoke_llm
+            - search_knowledge
+            - list_knowledge_sources
+            - "mongodb__*"
+# AER discovers remote MCP tools at startup and Tool Pods execute subsequent
+# calls. Both exchange the configured client credentials for OAuth tokens.
+# Operators provision these MCP credentials and store them as runtime secrets.
+mcp:
+    servers:
+        mongodb:
+            transport: streamable_http
+            url: https://mcp.mongodb.com
+            auth:
+                type: client_credentials
+                token_url: https://cloud.mongodb.com/api/oauth/token
+                client_id_env: ATLAS_MCP_CLIENT_ID
+                client_secret_env: ATLAS_MCP_CLIENT_SECRET
+            # The registry's tools (packages/mongodbot-agent operationRegistry.ts), by
+            # their server names; the agent calls them as mongodb__<tool>.
+            allowed_tools:
+                - aggregate
+                - aggregate-db
+                - atlas-get-performance-advisor
+                - atlas-get-regions
+                - atlas-inspect-access-list
+                - atlas-inspect-cluster
+                - atlas-list-alerts
+                - atlas-list-clusters
+                - atlas-list-db-users
+                - atlas-list-orgs
+                - atlas-list-projects
+                - atlas-streams-discover
+                - collection-indexes
+                - collection-schema
+                - collection-storage-size
+                - count
+                - db-stats
+                - explain
+                - find
+                - list-collections
+                - list-databases
+                - remote-atlas-connect
+            timeout_seconds: 30
+# Static agent and tool sandbox counts and idle TTLs (agent.yaml reference;
+# schema ranges: replicas 1-512, *_idle_ttl_seconds 1-86400). The idle TTLs are
+# 1800 s, the same 30 minutes after which the poll
+# ends a chat conversation (pollConfig chatIdleMinutes), so a chat paused for less
+# keeps its tool sandbox and, with it, the deep agent's working files (main.ts
+# builds them on AgentEngineToolSandboxBackend). A watch run and a conversation's
+# last turn release their session when the turn completes. A conversation ended by
+# /new, and a turn that fails or suspends, hold their sandboxes until these TTLs
+# (deploy runbook 4.1).
+scaling:
+    replicas: 2
+    agent_idle_ttl_seconds: 1800
+    tool_idle_ttl_seconds: 1800
+version: 0.1.0

@@ -1,0 +1,158 @@
+{
+  "links": [
+    {
+      "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/databaseUsers?includeCount=true&pageNum=1&itemsPerPage=100",
+      "rel": "self"
+    }
+  ],
+  "results": [
+    {
+      "awsIAMType": "NONE",
+      "databaseName": "admin",
+      "groupId": "32b6e34b3d91647abb20e7b8",
+      "labels": [],
+      "ldapAuthType": "NONE",
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/databaseUsers/admin/owner-a",
+          "rel": "self"
+        }
+      ],
+      "oidcAuthType": "NONE",
+      "roles": [
+        {
+          "databaseName": "admin",
+          "roleName": "atlasAdmin"
+        }
+      ],
+      "scopes": [],
+      "username": "owner-a",
+      "x509Type": "NONE"
+    },
+    {
+      "awsIAMType": "NONE",
+      "databaseName": "admin",
+      "groupId": "32b6e34b3d91647abb20e7b8",
+      "labels": [],
+      "ldapAuthType": "NONE",
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/databaseUsers/admin/user-a",
+          "rel": "self"
+        }
+      ],
+      "oidcAuthType": "NONE",
+      "roles": [
+        {
+          "databaseName": "appdb",
+          "roleName": "readWrite"
+        }
+      ],
+      "scopes": [
+        {
+          "name": "old-cluster",
+          "type": "CLUSTER"
+        }
+      ],
+      "username": "user-a",
+      "x509Type": "NONE"
+    },
+    {
+      "awsIAMType": "NONE",
+      "databaseName": "admin",
+      "groupId": "32b6e34b3d91647abb20e7b8",
+      "labels": [],
+      "ldapAuthType": "NONE",
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/databaseUsers/admin/user-b",
+          "rel": "self"
+        }
+      ],
+      "oidcAuthType": "NONE",
+      "roles": [
+        {
+          "databaseName": "appdb",
+          "roleName": "readWrite"
+        },
+        {
+          "databaseName": "appdb",
+          "roleName": "dbAdmin"
+        }
+      ],
+      "scopes": [
+        {
+          "name": "old-cluster",
+          "type": "CLUSTER"
+        }
+      ],
+      "username": "user-b",
+      "x509Type": "NONE"
+    },
+    {
+      "awsIAMType": "NONE",
+      "databaseName": "admin",
+      "groupId": "32b6e34b3d91647abb20e7b8",
+      "labels": [],
+      "ldapAuthType": "NONE",
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/databaseUsers/admin/user-c",
+          "rel": "self"
+        }
+      ],
+      "oidcAuthType": "NONE",
+      "roles": [
+        {
+          "databaseName": "appdb",
+          "roleName": "readWrite"
+        },
+        {
+          "databaseName": "appdb",
+          "roleName": "dbAdmin"
+        }
+      ],
+      "scopes": [
+        {
+          "name": "old-cluster",
+          "type": "CLUSTER"
+        }
+      ],
+      "username": "user-c",
+      "x509Type": "NONE"
+    },
+    {
+      "awsIAMType": "NONE",
+      "databaseName": "admin",
+      "groupId": "32b6e34b3d91647abb20e7b8",
+      "labels": [],
+      "ldapAuthType": "NONE",
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/databaseUsers/admin/user-d",
+          "rel": "self"
+        }
+      ],
+      "oidcAuthType": "NONE",
+      "roles": [
+        {
+          "databaseName": "admin",
+          "roleName": "readWriteAnyDatabase"
+        },
+        {
+          "databaseName": "admin",
+          "roleName": "dbAdminAnyDatabase"
+        }
+      ],
+      "scopes": [
+        {
+          "name": "old-cluster",
+          "type": "CLUSTER"
+        }
+      ],
+      "username": "user-d",
+      "x509Type": "NONE"
+    }
+  ],
+  "totalCount": 5
+}

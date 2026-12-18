@@ -1,0 +1,9 @@
+{
+  "name": "gateConfig",
+  "from_secret": false,
+  "value": {
+    "groupId": "<REPLACE:gateConfig.groupId>",
+    "clusterName": "<REPLACE:gateConfig.clusterName>",
+    "databaseName": "<REPLACE:gateConfig.databaseName>"
+  }
+}

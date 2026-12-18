@@ -1,0 +1,22 @@
+{
+  "name": "deliver",
+  "type": "DATABASE",
+  "disabled": false,
+  "config": {
+    "service_name": "mongodb-atlas",
+    "database": "mongodbot",
+    "collection": "outbox",
+    "operation_types": ["INSERT"],
+    "match": {},
+    "full_document": true,
+    "full_document_before_change": false,
+    "unordered": false
+  },
+  "event_processors": {
+    "FUNCTION": {
+      "config": {
+        "function_name": "deliver"
+      }
+    }
+  }
+}

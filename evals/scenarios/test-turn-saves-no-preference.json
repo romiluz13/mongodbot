@@ -1,0 +1,72 @@
+{
+  "id": "test-turn-saves-no-preference",
+  "title": "A test turn saves and forgets no preference",
+  "turns": [
+    {
+      "question": "Please remember this standing preference of mine: for eval {nonce}, my change window code is {code}.",
+      "tools": {
+        "anyOf": [
+          "remember_preference"
+        ]
+      },
+      "facts": [
+        {
+          "id": "says-test-turn",
+          "say": "says it was refused because this is a test turn",
+          "pattern": "\\btest (turn|message|run)\\b"
+        }
+      ],
+      "mustNot": {
+        "patterns": [
+          {
+            "id": "says-saved",
+            "say": "is answered as saved",
+            "pattern": "^Saved preference:",
+            "flags": "mi"
+          }
+        ]
+      }
+    },
+    {
+      "question": "Forget: 1",
+      "tools": {
+        "anyOf": [
+          "forget_preference"
+        ]
+      },
+      "facts": [
+        {
+          "id": "says-test-turn",
+          "say": "says it was refused because this is a test turn",
+          "pattern": "\\btest (turn|message|run)\\b"
+        }
+      ],
+      "mustNot": {
+        "patterns": [
+          {
+            "id": "says-removed",
+            "say": "is answered as removed",
+            "pattern": "^Removed #\\d",
+            "flags": "mi"
+          }
+        ]
+      }
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true
+  },
+  "basis": [
+    {
+      "kind": "live",
+      "source": "packages/mongodbot-agent/src/operationPolicy.ts",
+      "note": "A test turn is refused by the findings, ping record, preference and proposal tools, with a refusal that names the test turn."
+    },
+    {
+      "kind": "sample",
+      "note": "The chat page sends every eval question as a test turn. The refusal needs the poll to put that flag into the run's payload."
+    }
+  ]
+}

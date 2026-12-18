@@ -1,0 +1,20 @@
+MongoDBot
+
+Licensed under the Apache License, Version 2.0 (the file LICENSE).
+
+This repository holds material from other projects:
+
+- Files adapted or copied from MongoDB's mongodb/agents repository
+  (https://github.com/mongodb/agents), Apache License 2.0. Each such file says
+  so in its header.
+- Skills copied from MongoDB's mongodb/agent-skills repository
+  (https://github.com/mongodb/agent-skills), Apache License 2.0, kept in
+  agents/mongodbot/skills with that repository's LICENSE. The changed files are
+  listed in agents/mongodbot/skills/VENDORED.md.
+- Tool names, descriptions, argument names and annotations of the hosted MongoDB
+  MCP server, which come from mongodb-mcp-server
+  (https://github.com/mongodb-js/mongodb-mcp-server), Apache License 2.0,
+  MongoDB, Inc.
+- A diagnosis skill kept for reference in
+  agents/mongodbot/reference/mongodb-diagnose, MIT License. Its copyright notice
+  is in the LICENSE file beside it.

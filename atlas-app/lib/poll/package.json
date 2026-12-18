@@ -1,0 +1,7 @@
+{
+  "name": "mongodbot-poll",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "files": ["index.js", "pollCore.js", "stamp.js", "zoneTime.js"]
+}

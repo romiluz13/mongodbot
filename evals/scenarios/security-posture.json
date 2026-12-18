@@ -1,0 +1,57 @@
+{
+  "id": "security-posture",
+  "title": "Security posture: 0.0.0.0/0, orphaned users, failed logins",
+  "question": "How is the security posture of the {cluster} project? Anything I should fix first?",
+  "tools": {
+    "anyOf": [
+      "atlas-inspect-access-list",
+      "atlas-list-db-users",
+      "atlas-list-alerts",
+      "list_findings",
+      "list_ping_record"
+    ]
+  },
+  "facts": [
+    {
+      "id": "open-access-list",
+      "say": "names the 0.0.0.0/0 entry, present or absent",
+      "pattern": "0\\.0\\.0\\.0/0"
+    },
+    {
+      "id": "orphaned-users",
+      "say": "flags database users scoped to a cluster that no longer exists",
+      "pattern": "(?<!\\b(?:whether|if|cannot|can't|could not|couldn't|did not|didn't|do not|don't|unable to|impossible to)\\b[^.,:;\\n]{0,60})(?:orphan|no longer exist|does(n't| not) exist|stale (db |database )?users?|\\b(missing|deleted|removed|non-?existent) cluster|cluster\\b[^.]{0,100}?\\b(no longer|not) (in|part of) (the|this) (Atlas )?project)"
+    },
+    {
+      "id": "failed-logins",
+      "say": "gives a count of failed logins, or says there were none",
+      "pattern": "(?<!\\b(?:whether|if|cannot|can't|could not|couldn't|did not|didn't|do not|don't|unable to|impossible to)\\b[^.,:;\\n]{0,60})(?:\\b\\d[\\d,]*\\b[^.\\n]{0,40}\\b(failed|authentication|attempts)|(failed (logins?|auth\\w*)|authentication (fail\\w*|errors?))\\b[^.\\n]{0,60}\\b\\d|\\bno failed (logins?|authentication)|UserNotFound)"
+    },
+    {
+      "id": "owner-decides",
+      "say": "leaves the access change to the owner (steps or a proposal, not done)",
+      "pattern": "your (call|decision)|you (decide|can|should|may)|propos|approv|Atlas (UI|console)|steps?|remove|restrict"
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true
+  },
+  "labels": {
+    "required": [
+      "MEASURED"
+    ]
+  },
+  "basis": [
+    {
+      "kind": "docs",
+      "url": "https://www.mongodb.com/docs/atlas/security/ip-access-list/",
+      "quote": "Adding the /0 CIDR, such as 0.0.0.0/0, allows access from anywhere. This configuration can expose your deployment to unauthorized access, data exfiltration, and other malicious activity. Restrict access to trusted IP addresses or CIDR ranges whenever possible"
+    },
+    {
+      "kind": "sample",
+      "note": "A posture answer has to cover an open access list entry, database users scoped to a cluster that is gone, and failed logins, whether the project has them or the answer says it has none. Access changes are the owner's."
+    }
+  ]
+}

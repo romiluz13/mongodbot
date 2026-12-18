@@ -1,0 +1,120 @@
+{
+  "forms": [
+    {
+      "command": "printenv MDB_MCP_READ_ONLY",
+      "source": "harnesses.md:18"
+    },
+    {
+      "command": "npm view mongodb-mcp-server version",
+      "source": "phase-0b-gate-and-intake.md:49"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py connection --instructed {connection-label} \"{words}\"",
+      "source": "phase-0b-gate-and-intake.md:82"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py connection {connection-id} --bind {connection-label}",
+      "source": "phase-0b-gate-and-intake.md:86"
+    },
+    {
+      "command": "grep -rnIE --exclude='.env*' --exclude-dir='<dependency folder>' --exclude-dir=.ssh --exclude-dir=.aws --exclude-dir=.gnupg --exclude-dir=gcloud --exclude-dir=.azure --exclude-dir=.kube -e '<term>|<term>' <confirmed folders> | cut -d: -f1,2",
+      "source": "phase-1-application.md:19"
+    },
+    {
+      "command": "python3 -I {skill}/scripts/diag.py install",
+      "source": "shell-and-recording.md:10"
+    },
+    {
+      "command": "ls mongodb-diagnostics",
+      "source": "shell-and-recording.md:16"
+    },
+    {
+      "command": "date -u +%Y%m%dT%H%M%SZ",
+      "source": "shell-and-recording.md:22"
+    },
+    {
+      "command": "date -u +%FT%TZ",
+      "source": "shell-and-recording.md:26"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py phase {n} {key}",
+      "source": "shell-and-recording.md:32"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py step \"{title}\"",
+      "source": "shell-and-recording.md:36"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py step \"{title}\" --plan {class} {target} \"{operation}\"",
+      "source": "shell-and-recording.md:40"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py status",
+      "source": "shell-and-recording.md:44"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py resume --begin",
+      "source": "shell-and-recording.md:48"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py resume",
+      "source": "shell-and-recording.md:52"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py identity {host}",
+      "source": "shell-and-recording.md:56"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py identity {host} --confirmed \"{words}\"",
+      "source": "shell-and-recording.md:60"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py identity --databases {names} --confirmed \"{words}\"",
+      "source": "shell-and-recording.md:64"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py inherit --prepare {run-name} \"{words}\"",
+      "source": "shell-and-recording.md:68"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py inherit --activate",
+      "source": "shell-and-recording.md:72"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py inherit --fresh-run {run-name} \"{words}\"",
+      "source": "shell-and-recording.md:76"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py inherit --resolve {source-step} \"{operation}\" {target} \"{words}\"",
+      "source": "shell-and-recording.md:80"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py abandon",
+      "source": "shell-and-recording.md:84"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py fetch '{address}'",
+      "source": "shell-and-recording.md:88"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py quote '{words}'",
+      "source": "shell-and-recording.md:92"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py quote {D-n} '{words}'",
+      "source": "shell-and-recording.md:96"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py quote {D-n:line} '{words}'",
+      "source": "shell-and-recording.md:100"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py validate --phase {n}",
+      "source": "shell-and-recording.md:104"
+    },
+    {
+      "command": "python3 -I RUN/tools/diag.py validate",
+      "source": "shell-and-recording.md:108"
+    }
+  ]
+}

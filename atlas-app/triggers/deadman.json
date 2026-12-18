@@ -1,0 +1,15 @@
+{
+  "name": "deadman",
+  "type": "SCHEDULED",
+  "disabled": false,
+  "config": {
+    "schedule": "0 * * * *"
+  },
+  "event_processors": {
+    "FUNCTION": {
+      "config": {
+        "function_name": "deadman"
+      }
+    }
+  }
+}

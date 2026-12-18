@@ -1,0 +1,161 @@
+@font-face {
+  font-family: "Bricolage";
+  src: url("@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Atkinson Next";
+  src: url("@fontsource-variable/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+:root {
+  --paper: #eef2f6;
+  --ink: #17204a;
+  --night: #232a5c;
+  --amber: #8a5300;
+  --signal: #e89b00;
+  --green: #12674f;
+  --line: #d3dae6;
+  --display: "Bricolage", "Avenir Next", system-ui, sans-serif;
+  --text: "Atkinson Next", system-ui, sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); }
+body { margin: 0; font: 1.0625rem/1.55 var(--text); overflow-wrap: break-word; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.08; margin: 0 0 0.6em; text-wrap: balance; }
+h1 { font-size: clamp(2.05rem, 4.6vw, 3.75rem); font-weight: 750; letter-spacing: -0.022em; line-height: 1.02; }
+h2 { font-size: clamp(1.75rem, 3.4vw, 2.75rem); font-weight: 700; letter-spacing: -0.015em; }
+h3 { font-size: 1.25rem; font-weight: 700; }
+p { margin: 0 0 1em; }
+a { color: var(--ink); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; }
+figure { margin: 0; }
+section, footer { scroll-margin-top: 1rem; }
+.wrap { width: min(100% - 2.5rem, 74rem); margin-inline: auto; }
+section.wrap { padding-block: clamp(2.5rem, 7vw, 5.5rem) 0; }
+.measure { max-width: 68ch; }
+
+.skip { position: absolute; left: 1rem; top: -4rem; background: var(--ink); color: var(--paper); padding: 0.6rem 1rem; z-index: 5; }
+.skip:focus { top: 0.5rem; }
+.top { display: flex; flex-wrap: wrap; gap: 0.5rem 2rem; justify-content: space-between; align-items: center; padding-block: 1rem; }
+.top nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; }
+.top nav a { padding-block: 0.35rem; }
+.brand { display: inline-flex; align-items: center; gap: 0.5rem; font: 700 1.2rem var(--display); text-decoration: none; }
+
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2rem clamp(2rem, 5vw, 4.5rem); align-items: start; }
+section.hero.wrap { padding-top: clamp(0.75rem, 3vw, 2.5rem); }
+.hero-text p { max-width: 54ch; }
+.lede { font-size: 1.2rem; line-height: 1.5; }
+.status { border-left: 4px solid var(--amber); padding-left: 0.9rem; }
+.action { display: inline-block; background: var(--ink); color: var(--paper); padding: 0.75rem 1.25rem; border-radius: 999px; font-weight: 700; text-decoration: none; }
+.action:hover { background: var(--night); text-decoration: underline; }
+
+.dial-box { position: relative; width: 100%; max-width: 35rem; aspect-ratio: 1; margin-inline: auto; }
+.dial-box canvas, .dial { display: block; width: 100%; height: 100%; }
+.dial-box canvas { position: absolute; inset: 0; }
+/* The labels stay in the SVG above the canvas, which is appended after it. */
+.dial-box .dial { position: relative; z-index: 1; }
+html[data-renderer="poster"] .dial-box canvas, html[data-renderer="poster"] .hand-caption { visibility: hidden; }
+html:not([data-renderer="poster"]) .dial-box .dial-marks { visibility: hidden; }
+.dial text { fill: var(--ink); font-family: var(--text); }
+.dial .dial-arc { fill: var(--paper); font-size: 15px; letter-spacing: 0.02em; }
+.dial .dial-hour { font-size: 17px; font-weight: 700; }
+.dial .dial-time { font-family: var(--display); font-size: 40px; font-weight: 750; }
+.dial .dial-note { font-size: 17px; }
+.caveat { font-weight: 700; margin-top: 1rem; }
+.keys { list-style: none; padding: 0; margin: 0 0 0.75rem; font-size: 0.95rem; }
+.keys li { display: grid; grid-template-columns: 1.6rem 1fr; align-items: baseline; margin-bottom: 0.3rem; }
+.key { display: inline-block; justify-self: center; }
+.key-tick { width: 2px; height: 0.95rem; background: var(--ink); }
+.key-dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--amber); }
+.key-diamond { width: 0.55rem; height: 0.55rem; background: var(--amber); rotate: 45deg; }
+.key-brief { width: 0.8rem; height: 0.8rem; border-radius: 50%; background: var(--amber); }
+.key-night { width: 1.1rem; height: 0.75rem; background: var(--night); }
+.hand-caption { font-size: 0.95rem; }
+
+.pillars { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 2rem; margin: 0; }
+.pillars li { border-top: 3px solid var(--ink); padding-top: 1rem; display: flex; flex-direction: column; }
+.limit { color: var(--ink); border-left: 4px solid var(--amber); padding-left: 0.8rem; font-size: 0.98rem; }
+
+.messages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 2rem; align-items: start; margin-bottom: 1.5rem; }
+.messages figcaption { margin-bottom: 0.6rem; }
+.message { margin: 0; background: #fff; border-radius: 1.25rem 1.25rem 1.25rem 0.25rem; padding: 1.1rem 1.25rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.day-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(2rem, 5vw, 4.5rem); }
+.day-dial { position: sticky; top: 1.5rem; align-self: start; width: 100%; max-width: 32rem; aspect-ratio: 1; }
+.day-hand { display: none; }
+.moments { list-style: none; margin: 0; padding: 0; }
+.moments li { border-top: 1px solid var(--line); padding-block: 1.5rem; }
+.moment-time { font: 750 2rem/1 var(--display); margin-bottom: 0.4rem; }
+.moments dt { font-weight: 700; }
+.moments dd { margin: 0 0 0.8rem; }
+
+.split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: clamp(2rem, 5vw, 4.5rem); align-items: start; }
+.card { background: #fff; border-radius: 0.75rem; border-top: 6px solid var(--amber); padding: 1.25rem; }
+.card-tool { font: 700 1.15rem var(--display); }
+.card dt { font-weight: 700; }
+.card dd { margin: 0 0 0.8rem; }
+.card pre { margin: 0; white-space: pre-wrap; }
+.card-where { font-size: 0.95rem; }
+.card-actions { display: flex; gap: 0.75rem; margin: 0; }
+.card-opens { margin: 0.9rem 0; font-size: 0.95rem; }
+.fake { display: flex; align-items: center; border: 2px solid var(--ink); border-radius: 0.4rem; padding: 0.35rem 1rem; font-weight: 700; }
+.approve-fake { flex: 1; border-style: dashed; background: var(--paper); }
+.approve figcaption { margin-top: 0.75rem; font-size: 0.95rem; }
+
+table { border-collapse: collapse; width: 100%; max-width: 62rem; margin-bottom: 1.5rem; }
+th, td { text-align: left; vertical-align: top; border-top: 1px solid var(--line); padding: 0.85rem 1rem 0.85rem 0; }
+thead th { border-top: 0; border-bottom: 2px solid var(--ink); }
+tbody th { width: 14rem; }
+
+.steps { padding-left: 1.4rem; max-width: 62rem; }
+.steps li { padding-left: 0.4rem; margin-bottom: 1.5rem; }
+.steps li::marker { font: 700 1.25rem var(--display); }
+pre { font: 0.9rem/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.steps pre { background: var(--night); color: var(--paper); padding: 1rem 1.25rem; border-radius: 0.5rem; white-space: pre-wrap; overflow-wrap: break-word; }
+/* A wrapped command's continuation is indented, so it does not read as the next command. */
+.steps pre .line { display: block; padding-left: 2ch; text-indent: -2ch; }
+#status { border-top: 3px solid var(--ink); margin-top: clamp(2.5rem, 7vw, 5.5rem); padding-block: 2.5rem 3rem; }
+.files { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; margin-bottom: 1.5rem; }
+
+@media (max-width: 56rem) {
+  .hero, .split { grid-template-columns: minmax(0, 1fr); }
+  .day-grid { display: block; }
+  /* Not sticky in one column: the headings would slide under it, and a dial small enough to leave room cannot be read. */
+  .day-dial { position: static; max-width: 35rem; margin-inline: auto; }
+}
+@media (max-width: 40rem) {
+  body { font-size: 1rem; }
+  .lede { font-size: 1.05rem; }
+  /* The dial's text is sized in its own 460-unit box, which is narrow here. */
+  .dial .dial-arc { font-size: 18px; }
+  .dial .dial-hour { font-size: 20px; }
+  .dial .dial-note { font-size: 19px; }
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  tbody tr, tbody th, tbody td { display: block; width: auto; }
+  tbody td { border-top: 0; padding-top: 0; }
+  tbody th { padding-bottom: 0.25rem; }
+}
+
+@keyframes day-hand {
+  0% { transform: rotate(0deg); }
+  25% { transform: rotate(101.25deg); }
+  45% { transform: rotate(105deg); }
+  75% { transform: rotate(240deg); }
+  100% { transform: rotate(330deg); }
+}
+@supports (animation-timeline: view()) and (animation-range: contain) {
+  /* The scrub needs the sticky dial beside the list, so it stays with the two-column layout. */
+  @media (prefers-reduced-motion: no-preference) and (min-width: 56.01rem) {
+    .day-grid { view-timeline: --day block; }
+    .moments li { min-height: 55vh; }
+    /* Longhands, with the timeline in its own rule: the CSS minifier folds it into the animation shorthand, which browsers reject. */
+    .day-hand { display: inline; animation: day-hand 1ms linear both; }
+    .day-grid .day-hand { animation-timeline: --day; animation-range: contain; }
+  }
+}

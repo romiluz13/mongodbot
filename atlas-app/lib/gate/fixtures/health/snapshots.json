@@ -1,0 +1,195 @@
+{
+  "links": [
+    {
+      "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/clusters/shopcluster/backup/snapshots?includeCount=true&pageNum=1&itemsPerPage=100",
+      "rel": "self"
+    }
+  ],
+  "results": [
+    {
+      "cloudProvider": "GCP",
+      "copyRegions": [],
+      "createdAt": "2026-12-02T07:26:59Z",
+      "expiresAt": "2026-12-09T07:28:03Z",
+      "frequencyType": "hourly",
+      "id": "a1b2c3d4e5f6071829000001",
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/clusters/shopcluster/backup/snapshots/a1b2c3d4e5f6071829000001",
+          "rel": "self"
+        }
+      ],
+      "mongodVersion": "9.0.7",
+      "policyItems": [
+        "a1b2c3d4e5f6071829f00001"
+      ],
+      "replicaSetName": "shopcluster",
+      "snapshotType": "scheduled",
+      "status": "completed",
+      "storageSizeBytes": 4575641600,
+      "type": "replicaSet"
+    },
+    {
+      "cloudProvider": "GCP",
+      "copyRegions": [],
+      "createdAt": "2026-12-02T01:27:13Z",
+      "expiresAt": "2026-12-09T01:29:38Z",
+      "frequencyType": "hourly",
+      "id": "a1b2c3d4e5f6071829000002",
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/clusters/shopcluster/backup/snapshots/a1b2c3d4e5f6071829000002",
+          "rel": "self"
+        }
+      ],
+      "mongodVersion": "9.0.7",
+      "policyItems": [
+        "a1b2c3d4e5f6071829f00001"
+      ],
+      "replicaSetName": "shopcluster",
+      "snapshotType": "scheduled",
+      "status": "completed",
+      "storageSizeBytes": 4551524352,
+      "type": "replicaSet"
+    },
+    {
+      "cloudProvider": "GCP",
+      "copyRegions": [],
+      "createdAt": "2026-12-01T19:27:32Z",
+      "expiresAt": "2027-12-08T19:29:50Z",
+      "frequencyType": "yearly",
+      "id": "a1b2c3d4e5f6071829000003",
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/clusters/shopcluster/backup/snapshots/a1b2c3d4e5f6071829000003",
+          "rel": "self"
+        }
+      ],
+      "mongodVersion": "9.0.7",
+      "policyItems": [
+        "a1b2c3d4e5f6071829f00001"
+      ],
+      "replicaSetName": "shopcluster",
+      "snapshotType": "scheduled",
+      "status": "completed",
+      "storageSizeBytes": 4539650048,
+      "type": "replicaSet"
+    },
+    {
+      "cloudProvider": "GCP",
+      "copyRegions": [],
+      "createdAt": "2026-12-01T13:27:38Z",
+      "expiresAt": "2026-12-08T13:29:54Z",
+      "frequencyType": "hourly",
+      "id": "a1b2c3d4e5f6071829000004",
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/clusters/shopcluster/backup/snapshots/a1b2c3d4e5f6071829000004",
+          "rel": "self"
+        }
+      ],
+      "mongodVersion": "9.0.7",
+      "policyItems": [
+        "a1b2c3d4e5f6071829f00001"
+      ],
+      "replicaSetName": "shopcluster",
+      "snapshotType": "scheduled",
+      "status": "completed",
+      "storageSizeBytes": 4526448640,
+      "type": "replicaSet"
+    },
+    {
+      "cloudProvider": "GCP",
+      "copyRegions": [],
+      "createdAt": "2026-12-01T07:27:26Z",
+      "expiresAt": "2026-12-08T07:28:40Z",
+      "frequencyType": "hourly",
+      "id": "a1b2c3d4e5f6071829000005",
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/clusters/shopcluster/backup/snapshots/a1b2c3d4e5f6071829000005",
+          "rel": "self"
+        }
+      ],
+      "mongodVersion": "9.0.7",
+      "policyItems": [
+        "a1b2c3d4e5f6071829f00001"
+      ],
+      "replicaSetName": "shopcluster",
+      "snapshotType": "scheduled",
+      "status": "completed",
+      "storageSizeBytes": 4513222656,
+      "type": "replicaSet"
+    },
+    {
+      "cloudProvider": "GCP",
+      "copyRegions": [],
+      "createdAt": "2026-12-01T01:28:13Z",
+      "expiresAt": "2026-12-08T01:30:08Z",
+      "frequencyType": "hourly",
+      "id": "a1b2c3d4e5f6071829000006",
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/clusters/shopcluster/backup/snapshots/a1b2c3d4e5f6071829000006",
+          "rel": "self"
+        }
+      ],
+      "mongodVersion": "9.0.7",
+      "policyItems": [
+        "a1b2c3d4e5f6071829f00001"
+      ],
+      "replicaSetName": "shopcluster",
+      "snapshotType": "scheduled",
+      "status": "completed",
+      "storageSizeBytes": 4482187264,
+      "type": "replicaSet"
+    },
+    {
+      "cloudProvider": "GCP",
+      "copyRegions": [],
+      "createdAt": "2026-11-30T19:26:18Z",
+      "expiresAt": "2027-12-07T19:27:32Z",
+      "frequencyType": "monthly",
+      "id": "a1b2c3d4e5f6071829000007",
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/clusters/shopcluster/backup/snapshots/a1b2c3d4e5f6071829000007",
+          "rel": "self"
+        }
+      ],
+      "mongodVersion": "9.0.7",
+      "policyItems": [
+        "a1b2c3d4e5f6071829f00001"
+      ],
+      "replicaSetName": "shopcluster",
+      "snapshotType": "scheduled",
+      "status": "completed",
+      "storageSizeBytes": 4590354432,
+      "type": "replicaSet"
+    },
+    {
+      "cloudProvider": "GCP",
+      "copyRegions": [],
+      "createdAt": "2026-11-30T13:26:47Z",
+      "expiresAt": "2026-12-07T13:29:16Z",
+      "frequencyType": "hourly",
+      "id": "a1b2c3d4e5f6071829000008",
+      "links": [
+        {
+          "href": "https://cloud.mongodb.com/api/atlas/v2/groups/32b6e34b3d91647abb20e7b8/clusters/shopcluster/backup/snapshots/a1b2c3d4e5f6071829000008",
+          "rel": "self"
+        }
+      ],
+      "mongodVersion": "9.0.7",
+      "policyItems": [
+        "a1b2c3d4e5f6071829f00001"
+      ],
+      "replicaSetName": "shopcluster",
+      "snapshotType": "scheduled",
+      "status": "completed",
+      "storageSizeBytes": 4567937024,
+      "type": "replicaSet"
+    }
+  ],
+  "totalCount": 8
+}

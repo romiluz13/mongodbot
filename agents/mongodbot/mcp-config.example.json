@@ -1,0 +1,5 @@
+{
+  "mcpConfigName": "mongodbot-read",
+  "roles": ["GROUP_DATA_ACCESS_READ_ONLY"],
+  "ipAccessList": [{ "ipAddress": "<REPLACE:public IPv4 address of this machine>" }]
+}

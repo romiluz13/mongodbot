@@ -1,0 +1,15 @@
+{
+  "name": "sweep",
+  "type": "SCHEDULED",
+  "disabled": false,
+  "config": {
+    "schedule": "2,32 * * * *"
+  },
+  "event_processors": {
+    "FUNCTION": {
+      "config": {
+        "function_name": "sweep"
+      }
+    }
+  }
+}

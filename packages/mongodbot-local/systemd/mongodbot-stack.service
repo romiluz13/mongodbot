@@ -1,0 +1,37 @@
+# The local Agent Engine stack. The weekly update restarts this unit and mongodbot-runner.
+# Its containers mount a copy of agents/mongodbot at ~/.local/share/mongodbot-stack, made anew from this clone at every
+# start (docs/adr/0002). Never run `agentengine dev up` in the clone: its containers could then write the code you run.
+# `pnpm run local:units` writes it for the checkout the command is run from, in place of @CHECKOUT@.
+# Do `agentengine init` and fill agents/mongodbot/.env first (README, steps 3 and 4).
+# Check on the host before enabling: under this PATH `node -v` is 24 or newer, and `agentengine` and `docker` (or
+# podman-docker) are found.
+[Unit]
+Description=MongoDBot local Agent Engine stack
+# A start that keeps failing rebuilds the stack each time, so it is tried only so often. Five leaves room for the boot,
+# an update with its rollback and two by hand. `systemctl --user reset-failed mongodbot-stack` starts the count over.
+StartLimitIntervalSec=3600
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The containers and the egress proxy outlive the command that started them.
+KillMode=process
+WorkingDirectory=@CHECKOUT@
+Environment=MONGODBOT_LOCAL_DIR=%h/.mongodbot
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:%h/.local/share/pnpm:/usr/local/bin:/usr/bin:/bin
+# A CLI that updates itself would move without the SDK pins it has to move with.
+Environment=AGENTENGINE_NO_UPDATE_CHECK=1
+# The CLI's env watcher would act on files a container can write.
+Environment=AGENTENGINE_DEV_WATCH=0
+# A user unit cannot be ordered after the system's Docker service, so it waits for Docker itself.
+ExecStartPre=/bin/sh @CHECKOUT@/packages/mongodbot-local/systemd/wait-mongodbot.sh docker
+ExecStart=/usr/bin/env node packages/mongodbot-local/src/stackCopy.mjs up --replace
+ExecStop=/usr/bin/env node packages/mongodbot-local/src/stackCopy.mjs stop
+TimeoutStartSec=1200
+TimeoutStopSec=300
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=default.target

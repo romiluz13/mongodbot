@@ -1,0 +1,5 @@
+{
+  "name": "telegramBotToken",
+  "from_secret": true,
+  "value": "APP_SECRET_TELEGRAM_BOT_TOKEN"
+}

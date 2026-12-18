@@ -1,0 +1,31 @@
+# The local runner: the scheduled checks and the chat page on 127.0.0.1:8791. The weekly update restarts this unit.
+# A runner that dies is started again by this unit; one that hangs, by mongodbot-health.timer.
+# `pnpm run local:units` writes it for the checkout the command is run from, in place of @CHECKOUT@.
+# The runner's directory is ~/.mongodbot; to keep another one, see mongodbot-update.service.
+# Run `pnpm run local:setup` once first, and do not also run `pnpm run local:start` by hand.
+# Check on the host before enabling: under this PATH `node -v` is 24 or newer and `pnpm`, `agentengine`, `docker` are
+# found, and Node 10.18.1 is where mise installs it (or add Environment=NODE10=/path/to/node).
+[Unit]
+Description=MongoDBot local runner (scheduled checks and the chat page on 127.0.0.1:8791)
+After=mongodbot-stack.service
+Wants=mongodbot-stack.service
+# However often it dies, it is started again: nothing else watches the cluster while it is down.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=@CHECKOUT@
+Environment=MONGODBOT_LOCAL_DIR=%h/.mongodbot
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:%h/.local/share/pnpm:/usr/local/bin:/usr/bin:/bin
+Environment=AGENTENGINE_NO_UPDATE_CHECK=1
+# Not the app: while that is down the runner waits for it, and with the local chat page serves that page and says why.
+# With a real Telegram bot there is no page: the health check sends the reason to the bot.
+ExecStartPre=/bin/sh @CHECKOUT@/packages/mongodbot-local/systemd/wait-mongodbot.sh docker
+ExecStart=/usr/bin/env pnpm run local:start
+KillSignal=SIGTERM
+Restart=always
+RestartSec=60
+TimeoutStartSec=1200
+
+[Install]
+WantedBy=default.target

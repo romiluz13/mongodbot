@@ -1,0 +1,70 @@
+{
+  "name": "mongodbot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MongoDBot deep agent for Agent Engine",
+  "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "main": "dist/agent_mongodbot/main.js",
+  "bin": {
+    "mongodbot": "dist/agent_mongodbot/main.js"
+  },
+  "scripts": {
+    "build": "if command -v pnpm >/dev/null 2>&1 && test -d ../../packages/mongodbot-agent; then pnpm --filter @mongodbot/agent build && esbuild src/agent_mongodbot/main.ts --bundle --platform=node --format=esm --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=dist/agent_mongodbot/main.js --sourcemap --external:@langchain/core --external:@langchain/langgraph --external:@mongodb-js/agent-engine-runner-shared --external:@mongodb-js/agent-engine-sdk --external:@mongodb-js/agent-engine-sdk-langgraph --external:@mongodb-js/mcp-tools-assistant --external:langchain --external:deepagents --external:zod --external:dotenv && cp dist/agent_mongodbot/main.js src/agent_mongodbot/main.bundle.js && cp dist/agent_mongodbot/main.js.map src/agent_mongodbot/main.bundle.js.map; else mkdir -p dist/agent_mongodbot && cp src/agent_mongodbot/main.bundle.js dist/agent_mongodbot/main.js && cp src/agent_mongodbot/main.bundle.js.map dist/agent_mongodbot/main.js.map; fi",
+    "pretest": "pnpm --filter @mongodbot/agent build",
+    "test": "NODE_OPTIONS=\"${NODE_OPTIONS:-} --require ../../scripts/test-guard.cjs\" vitest run --exclude src/agent_mongodbot/checkpointIntegrity.test.ts",
+    "test:gate": "MONGODBOT_TEST_GATE=checkpoint CHECKPOINT_GATE=1 NODE_OPTIONS=\"${NODE_OPTIONS:-} --require ../../scripts/test-guard.cjs\" vitest run --disableConsoleIntercept src/agent_mongodbot/checkpointIntegrity.test.ts",
+    "test:watch": "NODE_OPTIONS=\"${NODE_OPTIONS:-} --require ../../scripts/test-guard.cjs\" vitest",
+    "pretypecheck": "pnpm --filter @mongodbot/agent build",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "prestart": "pnpm run build",
+    "start": "node --enable-source-maps dist/agent_mongodbot/main.js",
+    "predev": "pnpm --filter @mongodbot/agent build",
+    "dev": "tsx watch src/agent_mongodbot/main.ts"
+  },
+  "dependencies": {
+    "@langchain/anthropic": "1.6.9",
+    "@langchain/core": "1.5.5",
+    "@langchain/google": "0.2.21",
+    "@langchain/langgraph": "1.8.1",
+    "@mongodb-js/agent-engine-runner-shared": "0.11.19",
+    "@mongodb-js/agent-engine-sdk": "0.11.19",
+    "@mongodb-js/agent-engine-sdk-langgraph": "0.11.19",
+    "@mongodb-js/mcp-tools-assistant": "3.6.0",
+    "deepagents": "1.17.3",
+    "dotenv": "^18.0.10",
+    "langchain": "1.6.12",
+    "zod": "4.6.7"
+  },
+  "optionalDependencies": {
+    "@mongodbot/agent": "file:../../packages/mongodbot-agent"
+  },
+  "devDependencies": {
+    "@mongodb-js/atlas-agents-core": "0.2.0",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "yaml": "2.9.1"
+  },
+  "engines": {
+    "node": ">=24.22.3"
+  },
+  "overrides": {
+    "@langchain/core": "1.5.5",
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/core": "2.12.1",
+    "deepagents": "1.17.3",
+    "zod": "4.6.7",
+    "@langchain/langgraph": "1.8.1",
+    "langchain": "1.6.12",
+    "@langchain/anthropic": "1.6.9",
+    "@langchain/openai": "1.8.8",
+    "@langchain/google-genai": "2.3.10",
+    "@mongodb-js/mcp-tools-assistant": "3.6.0",
+    "basic-ftp": "6.2.6",
+    "uuid": "14.0.3",
+    "mongodb": "7.10.1"
+  }
+}

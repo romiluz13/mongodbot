@@ -1,0 +1,5 @@
+{
+  "name": "atlasSignalClientId",
+  "from_secret": false,
+  "value": "<REPLACE:atlasSignalClientId>"
+}

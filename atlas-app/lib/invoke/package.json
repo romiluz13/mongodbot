@@ -1,0 +1,7 @@
+{
+  "name": "mongodbot-invoke",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "files": ["index.js", "invokeClient.js"]
+}

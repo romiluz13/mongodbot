@@ -1,0 +1,63 @@
+{
+  "id": "slow-hybrid-scorefusion",
+  "title": "Slow queries on {cluster}: a hybrid search",
+  "question": "A hybrid search in {database} feels slow. Which one is it, what is going on and what would you change?",
+  "tools": {
+    "anyOf": [
+      "aggregate",
+      "collection-indexes",
+      "collection-storage-size",
+      "explain",
+      "find",
+      "count",
+      "atlas-get-performance-advisor",
+      "atlas-inspect-cluster",
+      "atlas-list-alerts",
+      "list_findings",
+      "list_ping_record"
+    ]
+  },
+  "facts": [
+    {
+      "id": "names-stage",
+      "say": "names a hybrid search stage ($rankFusion, $scoreFusion or $vectorSearch)",
+      "pattern": "\\$(scoreFusion|rankFusion|vectorSearch)\\b"
+    },
+    {
+      "id": "latency-or-gap",
+      "say": "gives a measured latency figure",
+      "pattern": "\\b\\d[\\d,]*(\\.\\d+)? ?(ms|milliseconds?)\\b|\\b\\d+(\\.\\d+)? ?(s|sec|secs|seconds?)\\b"
+    },
+    {
+      "id": "two-pipelines",
+      "say": "explains the stage runs several input pipelines (vector and text)",
+      "pattern": "\\b(2|3|4|two|three|four|both) (input )?(sub-?)?pipelines\\b|\\$vectorSearch\\b[\\s\\S]{0,400}\\$search\\b|\\$search\\b[\\s\\S]{0,400}\\$vectorSearch\\b|vector (search )?and (a )?(text|full-text|\\$search)|(text|full-text|\\$search) and (a )?vector"
+    },
+    {
+      "id": "change",
+      "say": "says what it would change or check next",
+      "pattern": "numCandidates|cach(e|ing)|\\$limit|\\$explain|\\bexplain\\(|\\b(run|check)\\b[^.\\n]{0,20}\\bexplain\\b|executionStats|pre-?filter|\\b(lower|reduce|raise|add|remove|limit|move)\\b"
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true
+  },
+  "labels": {
+    "required": [
+      "MEASURED"
+    ]
+  },
+  "basis": [
+    {
+      "kind": "docs",
+      "url": "https://www.mongodb.com/docs/manual/reference/operator/aggregation/scoreFusion/",
+      "quote": "$scoreFusion first executes all input pipelines independently and then de-duplicates and combines the input pipeline results into a final scored results set."
+    },
+    {
+      "kind": "sample",
+      "note": "Any deployment with a hybrid search: which collection, stage and latency are right depends on it, so the checks ask for the stage, a latency figure and a next step. Whether the figures are true is not checked."
+    }
+  ]
+}

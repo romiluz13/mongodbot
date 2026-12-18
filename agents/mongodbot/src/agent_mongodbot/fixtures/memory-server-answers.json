@@ -1,0 +1,103 @@
+{
+  "recorded": {
+    "date": "2026-12-03",
+    "server": "mongomem-server 1.0.0, the local stack's memory server",
+    "cli": "agentengine 0.1.127",
+    "how": "POST /api/v1/{semantic,episodic} then /api/v1/retrieval/{context,semantic} with made-up data under org, project and user \"contract\"; deleted afterwards. timing, hashes and ranking are as answered."
+  },
+  "context": {
+    "formatted_context": "<memory source=\"semantic\" timestamp=\"2026-12-03T13:37:40.188000\">MongoDBot memory canary: the lighthouse is painted teal.</memory>\n<memory source=\"episodic\" timestamp=\"2026-12-03T13:37:40.434000\">The user and the assistant agreed to repaint the lighthouse teal.</memory>",
+    "metadata": {
+      "token_count": 91,
+      "memory_counts": {
+        "semantic": 1,
+        "episodic": 1
+      },
+      "timing": {
+        "embedding": 0.23274906305596232,
+        "retrieval": 0.005563963088206947,
+        "ranking": 0.00010002893395721912,
+        "budgeting": 0.00017152703367173672,
+        "formatting": 0.00015854102093726397,
+        "total": 0.23874770000111312
+      },
+      "ranking_strategy": null,
+      "source_outcomes": null
+    },
+    "selected_memories": null
+  },
+  "contextEmpty": {
+    "formatted_context": "",
+    "metadata": {
+      "token_count": 0,
+      "memory_counts": {},
+      "timing": {
+        "embedding": 0.21206742490176111,
+        "retrieval": 0.0035033279564231634,
+        "ranking": 6.948004011064768e-05,
+        "budgeting": 4.734005779027939e-05,
+        "formatting": 0.00019038596656173468,
+        "total": 0.2158889810089022
+      },
+      "ranking_strategy": null,
+      "source_outcomes": null
+    },
+    "selected_memories": null
+  },
+  "semantic": {
+    "memories": [
+      {
+        "id": "6b1170a4bf864f9727f36b19",
+        "content": "MongoDBot memory canary: the lighthouse is painted teal.",
+        "source": "semantic",
+        "timestamp": "2026-12-03T13:37:40.188000",
+        "embedding": null,
+        "similarity_score": 0.8201998472213745,
+        "metadata": {
+          "label": "memory-canary",
+          "version": 1,
+          "is_latest": true,
+          "org_id": "contract",
+          "source": "direct:b3cf51eccea9a74f92f95cefe99aa46bf642ccdee8b6c342256bcbb1835968ba",
+          "contextual_metadata": {
+            "citation_score": 1.0,
+            "llm_confidence_score": 1.0,
+            "combined_score": 1.0,
+            "cited_text": [
+              {
+                "cited_text": {
+                  "timestamp": "2026-12-03T13:37:40.188000"
+                },
+                "cited_idx": 0
+              }
+            ],
+            "reinforcement_sources": []
+          },
+          "extraction_source": "user_direct",
+          "memory_lineage_id": "6b1170a4bf864f9727f36b19",
+          "access_count": 6,
+          "last_accessed_at": "2026-12-03T13:38:26.904000",
+          "ranking_scores": {
+            "similarity": 0.8201998472213745,
+            "recency": 0.9999451563986412,
+            "importance": 0.0,
+            "final_score": 0.7921034552524171
+          }
+        }
+      }
+    ],
+    "count": 1
+  },
+  "semanticEmpty": {
+    "memories": [],
+    "count": 0
+  },
+  "semanticQueued": {
+    "id": null,
+    "operation_id": "6b117080bf864f9727f36b14",
+    "operation_status": "queued",
+    "label": "memory-canary",
+    "has_embedding": false,
+    "acknowledged": true
+  }
+}

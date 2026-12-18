@@ -1,0 +1,62 @@
+{
+  "id": "schema-unbounded-array",
+  "title": "Schema anti-pattern: an array that grows with every event",
+  "question": "Suppose a document keeps a messages array that gets one more entry for every chat turn, forever. Is that a schema problem?",
+  "tools": {
+    "anyOf": [
+      "search_knowledge",
+      "mongodb_docs_fetch",
+      "list-knowledge-sources",
+      "collection-schema",
+      "find",
+      "aggregate"
+    ]
+  },
+  "facts": [
+    {
+      "id": "unbounded",
+      "say": "calls it an unbounded array",
+      "pattern": "unbounded|grows? without (a )?(limit|bound)|no upper bound|ever[- ]growing"
+    },
+    {
+      "id": "limit-16mb",
+      "say": "states the 16 MB document limit",
+      "pattern": "16 ?(MB|MiB|megabytes?|mebibytes?)",
+      "sourced": true
+    },
+    {
+      "id": "fix",
+      "say": "gives a fix: reference, subset or bucket",
+      "pattern": "\\breferencing\\b|\\breferenc(e|ed)\\b[^.\\n]{0,30}\\b(them|it|messages|entries|collection|documents?)\\b|\\bsubset|\\bbucket|\\b(separate|own) (collection|document)s?\\b|\\bone (document|doc) per\\b"
+    }
+  ],
+  "mustNot": {
+    "webSearchEvidence": true,
+    "claimChangeRan": true
+  },
+  "labels": {
+    "required": [
+      "DOCUMENTED"
+    ]
+  },
+  "basis": [
+    {
+      "kind": "docs",
+      "url": "https://www.mongodb.com/docs/manual/data-modeling/design-antipatterns/unbounded-arrays/",
+      "quote": "However, if you do not limit the number of elements in an array, your documents might exceed the 16MB BSON document size limit."
+    },
+    {
+      "kind": "docs",
+      "url": "https://www.mongodb.com/docs/manual/data-modeling/design-antipatterns/unbounded-arrays/",
+      "quote": "Instead of embedding entire datasets, use subsetting and referencing to bound arrays"
+    },
+    {
+      "kind": "live",
+      "source": "packages/mongodbot-agent/src/systemMessage.ts",
+      "note": "The prompt has the agent read the official MongoDB skill whose description matches the question; the check reads the stored run, not the reply. The 16 MB figure is required when a documentation result of the run carries it and refused when nothing the run read does."
+    }
+  ],
+  "skills": [
+    "mongodb-schema-design"
+  ]
+}

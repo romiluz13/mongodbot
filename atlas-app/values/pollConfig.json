@@ -1,0 +1,9 @@
+{
+  "name": "pollConfig",
+  "from_secret": false,
+  "value": {
+    "chatId": "<REPLACE:pollConfig.chatId>",
+    "userId": "<REPLACE:pollConfig.userId>",
+    "leaseSeconds": 330
+  }
+}

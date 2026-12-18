@@ -1,0 +1,73 @@
+# Project-level settings go in this file.
+
+memory:
+  # Memory-server log level. One of: debug | info | warning | error | critical.
+  log_level: info
+
+  # Voyage AI embeddings.
+  # The Voyage API key is NOT set here — upload it as a project secret with:
+  #   agentengine secret set VOYAGE_API_KEY
+  voyage:
+    model: "voyage-4-large"
+    dimension: 1024
+
+  # Short-term memory write-path behaviour.
+  short_term:
+    # Embed each turn's content when it is written (only when the caller supplies
+    # no embedding), so it is searchable by relevance immediately instead of
+    # waiting for background embedding. Adds embedding latency to the write.
+    embed_on_write: false
+
+  # LLM used for background extraction.
+  # The provider's API key is NOT set here. With an Anthropic key, upload it as a project secret with:
+  #   agentengine secret set ANTHROPIC_API_KEY
+  # With only a Gemini key, replace the three values below with the Gemini block in
+  # docs/configuration.md#memory-extraction-on-gemini (provider gemini, a light model, GEMINI_API_KEY).
+  extraction_llm:
+    provider: anthropic          # one of: openai | anthropic | gemini | cerebras
+    model: claude-haiku-5-5      # overrides the provider's default model
+    # Names the secret holding the extraction key explicitly, one of: LLM_API_KEY |
+    # OPENAI_API_KEY | ANTHROPIC_API_KEY | GEMINI_API_KEY | CEREBRAS_API_KEY
+    # so extraction never depends on the server's key lookup order.
+    api_key_secret: ANTHROPIC_API_KEY
+
+  background_extraction:
+    # Snapshot promotion
+    snapshot:
+      # Each extraction reads one snapshot. At 20 messages its output was cut off at the memory server's
+      # 2000-token cap, which no documented key here raises.
+      max_messages: 10
+      stale_minutes: 3
+      embed_stm_before_promotion: true
+      topic_shift_enabled: false   # requires embed_stm_before_promotion: true
+      topic_shift_threshold: 0.35
+      delete_promoted: false
+      ttl_days: 30
+
+  # Extraction pipeline. The 'enabled' list below selects which memory types are
+  # extracted in the background; it ships with a sensible default set. Edit the
+  # list to add or remove types, or set it to [] to turn extraction off entirely.
+  # Valid types: semantic, episodic, taxonomic, entity, preferences, procedural.
+  # Each type may also take an optional 'prompt' to override the system default, e.g.
+  #   semantic:
+  #     prompt: "..."
+  # NOTE: removing the 'enabled' line entirely falls back to the server default;
+  # keep an explicit list (or []) to control exactly which types run.
+  # Entity extraction is blocked by the platform, so it
+  # stays off. 'preferences' is allowed but stays off: the platform surfaces it
+  # only through buildContext's user context, which needs a session and user
+  # identity that recall_memory does not pass.
+  # Two types are left out on purpose:
+  #   taxonomic: shared by every user of the project (add-features/memory-types), so terms extracted from scheduled
+  #     runs, which read the watched cluster under their own user, would reach the owner's recall.
+  #   procedural: 11 failed extractions on 2026-12-04 (memory server 0.11.17: 6 of the 62 snapshots before 15:33Z,
+  #     3 of 41 until 17:34Z, 2 of 45 from 18:16Z to 20:07Z).
+  # recall_memory still asks for both, so records already stored are still served; stored taxonomic records are
+  # listed apart, as shared domain terms. To extract one again, add it below, then run `agentengine memory
+  # configure` and `agentengine memory apply --wait`.
+  # An edit here is not applied until the memory server restarts with it. On the local runner the last line of
+  # `docker logs mongodbot-memory-server 2>&1 | grep 'applied MONGOMEM_ENABLED_EXTRACTIONS' | cat -v` names the types in force.
+  extraction:
+    enabled:
+      - semantic
+      - episodic

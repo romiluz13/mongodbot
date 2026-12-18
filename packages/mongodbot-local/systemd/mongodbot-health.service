@@ -1,0 +1,17 @@
+# One look at the runner and the stack: a hung runner is restarted, an unhealthy container too, and a stack with a
+# container missing or exited is brought up. Run by mongodbot-health.timer; enable the timer, not this.
+# `pnpm run local:units` writes it for the checkout the command is run from, in place of @CHECKOUT@.
+# Keep MONGODBOT_LOCAL_DIR the same as mongodbot-runner.service.
+[Unit]
+Description=MongoDBot health check
+
+[Service]
+Type=oneshot
+# A stack this check brings up keeps the CLI's egress proxy, which would otherwise end with the check.
+KillMode=process
+WorkingDirectory=@CHECKOUT@
+Environment=MONGODBOT_LOCAL_DIR=%h/.mongodbot
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:%h/.local/share/pnpm:/usr/local/bin:/usr/bin:/bin
+Environment=AGENTENGINE_NO_UPDATE_CHECK=1
+ExecStart=/usr/bin/env node packages/mongodbot-local/src/watchdog.mjs
+TimeoutStartSec=900

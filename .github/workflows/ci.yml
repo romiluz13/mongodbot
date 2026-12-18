@@ -1,0 +1,112 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # An explicit bash also sets pipefail, so a failing command in a pipe fails its step.
+    shell: bash
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      # The disposable server the runner's MongoDB tests expect on 127.0.0.1:27118; without it they skip.
+      mongodb:
+        image: mongodb/mongodb-atlas-local:9.0.9
+        ports:
+          - 27118:27017
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Before any setup-node: pnpm installs itself with the Node.js on the path, and 10.18.1 cannot.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # The Functions run on Node.js 10.18.1; the tests that need it skip without NODE10.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 10.18.1
+          package-manager-cache: false
+      - name: Keep the path of Node.js 10.18.1
+        run: echo "NODE10=$(command -v node)" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Release scan
+        run: node scripts/release-scan.mjs
+      - run: pnpm install --frozen-lockfile
+
+      - name: Agent and library tests
+        run: pnpm run test:mongodbot
+      - name: Local runner tests
+        run: pnpm --filter @mongodbot/local test
+      - name: Offline end-to-end traces
+        run: pnpm --filter @mongodbot/trace test
+      - name: Function tests
+        run: cd atlas-app && node --require ../scripts/test-guard.cjs --test "lib/**/*.test.js"
+      - name: Evaluation harness tests
+        run: cd evals && node --require ../scripts/test-guard.cjs --test
+      - name: Smoke and release scan tests
+        run: node --require ./scripts/test-guard.cjs --test "scripts/**/*.test.mjs"
+
+      - name: Typecheck the library
+        run: pnpm --filter @mongodbot/agent typecheck
+      - name: Typecheck the agent
+        run: pnpm --filter mongodbot typecheck
+
+      - name: Checkpoint gate
+        run: pnpm --filter mongodbot test:gate
+
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: site/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: site/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: site
+      # The tests read the built pages, so the build comes first.
+      - run: pnpm run build
+        working-directory: site
+      - run: pnpm test
+        working-directory: site
+
+  # Reports what is not at its newest release, in a job that cannot fail the run: any upstream release would
+  # otherwise turn main red with no change of ours.
+  freshness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: node packages/mongodbot-local/src/updateFreshness.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

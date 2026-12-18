@@ -1,0 +1,41 @@
+{
+  "operationId": "rateLimit429",
+  "docsTitle": "API Rate Limiting — 429 Too Many Requests response (Atlas Admin API v2, all operations)",
+  "appliesTo": "Every Atlas Admin API v2 operation, including listGroupAlerts, listProjectEvents, and the Performance Advisor operations in this folder.",
+  "response": {
+    "status": 429,
+    "headers": {
+      "RateLimit-Limit": "10",
+      "RateLimit-Remaining": "0",
+      "Retry-After": "55"
+    },
+    "body": {
+      "detail": "Rate limit exceeded for api/atlas/v2/orgs. Please retry after 55 seconds. Request capacity: 10. Refill rate: 5 per 60 seconds.",
+      "error": 429,
+      "errorCode": "RATE_LIMITED_TOKEN_BUCKET",
+      "parameters": ["api/atlas/v2/orgs", 55, 10, 5, 60],
+      "reason": "Too Many Requests"
+    }
+  },
+  "reference": {
+    "algorithm": "Token bucket per rate-limit group. Capacity is the burst limit; tokens refill at the sustained rate.",
+    "headers": [
+      "RateLimit-Limit: request capacity (burst)",
+      "RateLimit-Remaining: tokens remaining",
+      "Retry-After: seconds until a retry can succeed; the docs note it may be absent on some responses"
+    ],
+    "bodyFields": {
+      "detail": "human-readable message; the docs note the exact text is not a stable contract",
+      "error": "HTTP status code repeated (429)",
+      "errorCode": "RATE_LIMITED_TOKEN_BUCKET",
+      "parameters": "[rate-limited path, retryAfterSeconds, capacity, sustainedRate, windowSeconds]",
+      "reason": "HTTP reason phrase"
+    },
+    "defaultLimitsPerRateLimitGroup": {
+      "Alerts": "GROUP scope: 1200 burst / 500 per 60s",
+      "Performance Advisor": "GROUP scope: 1200 burst / 500 per 60s",
+      "Events": "GROUP scope: 300 burst / 100 per 60s; ORG scope: 500 burst / 250 per 60s",
+      "Monitoring And Logs": "GROUP scope: 300 burst / 100 per 60s"
+    }
+  }
+}

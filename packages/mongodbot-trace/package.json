@@ -1,0 +1,22 @@
+{
+  "name": "@mongodbot/trace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MongoDBot end-to-end fixture trace and offline gates; model, Atlas, Agent Engine and Telegram are simulated",
+  "type": "module",
+  "scripts": {
+    "trace": "node --require ../../scripts/test-guard.cjs src/trace.mjs",
+    "test": "node --require ../../scripts/test-guard.cjs --test \"src/**/*.test.mjs\""
+  },
+  "engines": {
+    "node": ">=24.22.3"
+  },
+  "dependencies": {
+    "@langchain/core": "1.5.5",
+    "@langchain/langgraph": "1.8.1",
+    "@mongodb-js/agent-engine-sdk-langgraph": "0.11.19",
+    "@mongodbot/agent": "workspace:*",
+    "langchain": "1.6.12",
+    "zod": "4.6.7"
+  }
+}

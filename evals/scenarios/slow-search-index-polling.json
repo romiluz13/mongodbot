@@ -1,0 +1,63 @@
+{
+  "id": "slow-search-index-polling",
+  "title": "Slow queries on {cluster}: the $listSearchIndexes polling",
+  "question": "What are the slowest queries on {cluster} in the last day, and is there an index that would fix them?",
+  "tools": {
+    "anyOf": [
+      "aggregate",
+      "collection-indexes",
+      "collection-storage-size",
+      "explain",
+      "find",
+      "count",
+      "atlas-get-performance-advisor",
+      "atlas-inspect-cluster",
+      "atlas-list-alerts",
+      "list_findings",
+      "list_ping_record"
+    ]
+  },
+  "facts": [
+    {
+      "id": "names-stage",
+      "say": "names $listSearchIndexes",
+      "pattern": "\\$listSearchIndexes"
+    },
+    {
+      "id": "is-polling",
+      "say": "gives how often it runs, as a count or an interval",
+      "pattern": "every (\\d+|five|six|few)\\b[^.\\n]{0,10}(s\\b|sec|min|hour)|\\b\\d[\\d,]*\\s+(calls|times|runs|executions)\\b|\\b(calls|runs|executions|count)\\b[\\\"'` ]*(is |= |: |of )?\\d"
+    },
+    {
+      "id": "no-index-fixes",
+      "say": "says no index fixes it",
+      "pattern": "no index|not (an )?index|index(es)? (will not|won't|cannot|can't|does not|doesn't|do not|don't|would not|wouldn't) (help|fix|speed|change)|cannot be (fixed|solved|sped up) (by|with) an index|metadata"
+    },
+    {
+      "id": "app-side-fix",
+      "say": "points at an app-side change (cache, poll less, call once)",
+      "pattern": "cach|poll(ing)? (less|interval|frequency)|less often|reduce|stop (calling|polling)|call (it )?once|app(lication)?[- ]side|in the app"
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true
+  },
+  "labels": {
+    "required": [
+      "MEASURED"
+    ]
+  },
+  "basis": [
+    {
+      "kind": "docs",
+      "url": "https://www.mongodb.com/docs/manual/reference/operator/aggregation/listSearchIndexes/",
+      "quote": "Returns information about existing MongoDB Search indexes on a specified collection or view."
+    },
+    {
+      "kind": "sample",
+      "note": "The app '{cluster}' runs {$listSearchIndexes:{}} on several of its collections every few minutes, on the primary, and it takes most of the slow-log time; the Performance Advisor has no shapes and no suggested indexes. The stage reads index metadata, so no collection index changes it (inference from the quoted definition)."
+    }
+  ]
+}

@@ -1,0 +1,738 @@
+{
+  "source": {
+    "kind": "live",
+    "server": "https://mcp.mongodb.com",
+    "retrievedAt": "2026-12-18",
+    "verified": true
+  },
+  "counts": {
+    "total": 44,
+    "read": 24,
+    "write": 20
+  },
+  "tools": [
+    {
+      "name": "aggregate",
+      "class": "read",
+      "description": "Run an aggregation against a MongoDB collection",
+      "schemaHash": "37c0b255b3a0c93df2ca6b8225ba4f039032da2df066f462435474a0c500b9f8",
+      "arguments": [
+        "collection",
+        "connectionId",
+        "database",
+        "pipeline",
+        "responseBytesLimit"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "aggregate-db",
+      "class": "read",
+      "description": "Run an aggregation against a MongoDB database",
+      "schemaHash": "e7c40f616f88f0b77a5bcd172ce3b567561b8cda2226d720f5d821debb3f9bca",
+      "arguments": [
+        "connectionId",
+        "database",
+        "pipeline",
+        "responseBytesLimit"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-create-access-list",
+      "class": "write",
+      "description": "Allow Ip/CIDR ranges to access your MongoDB Atlas clusters.",
+      "schemaHash": "da14432be9a652061950e5319e5d1265b986fe3ba5f258e4085dacf804a3d8a1",
+      "arguments": [
+        "cidrBlocks",
+        "comment",
+        "ipAddresses",
+        "projectId"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-create-cluster",
+      "class": "write",
+      "description": "Create a MongoDB Atlas cluster (M10–M80, replica set or single shard, single or multi-region). Compute autoscaling is enabled by default: min instance size is set to the selected instance size, max is set two tiers above. Disk autoscaling is always enabled. For encryption at rest, the CMK provider must already have a valid configuration in the Atlas project. The tool returns immediately, use the atlas-inspect-cluster tool to poll the cluster state for readiness (state: IDLE). Connection strings are unavailable until the cluster reaches IDLE state. Note to LLM: Omit instance size unless specified by the user. If provider and regions are not already known, ask for the provider and desired locations together. Use atlas-get-regions to resolve natural-language locations or uncertain region codes before calling this tool.",
+      "schemaHash": "8e4634452cd33665437898c21f6859ca26164171010c10a54831ff40b144c7b8",
+      "arguments": [
+        "backup",
+        "clusterName",
+        "clusterType",
+        "computeAutoScaling",
+        "diskSizeGB",
+        "encryptionAtRestProvider",
+        "instanceSize",
+        "mongoDBVersion",
+        "projectId",
+        "provider",
+        "regions",
+        "terminationProtectionEnabled"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-create-db-user",
+      "class": "write",
+      "description": "Create an MongoDB Atlas database user",
+      "schemaHash": "edc8e6519c091602c19f1c040c75ee9e665054ce81fc66e0256aeef430aeb7ca",
+      "arguments": [
+        "clusters",
+        "password",
+        "projectId",
+        "roles",
+        "username"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-create-free-cluster",
+      "class": "write",
+      "description": "Create a free MongoDB Atlas cluster",
+      "schemaHash": "45d35ca857f0a38d4d0445ef9013e2c111c4ec58c51e90908f498e5b3844dbb5",
+      "arguments": [
+        "name",
+        "projectId",
+        "region"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-create-project",
+      "class": "write",
+      "description": "Create a MongoDB Atlas project",
+      "schemaHash": "288c96132274438d8ba3ba5c797024adf71f0d5f9441b3f6bd80b40a601a5c25",
+      "arguments": [
+        "orgId",
+        "projectName"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-get-performance-advisor",
+      "class": "read",
+      "description": "Get MongoDB Atlas performance advisor recommendations and suggestions, which includes the operations: suggested indexes, drop index suggestions, schema suggestions, and a sample of the most recent (max 50) slow query logs",
+      "schemaHash": "dd2838847f67db5e71e38a9aa2cd9cb3ab400b59a3383a9f6448bffe92f26070",
+      "arguments": [
+        "clusterName",
+        "namespaces",
+        "operations",
+        "projectId",
+        "since"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-get-regions",
+      "class": "read",
+      "description": "List supported MongoDB Atlas regions for a cloud provider.",
+      "schemaHash": "11b9814fa3ddef5031a27bb46cc59d9beffc3859bb139928aa295c93dbe3a4bc",
+      "arguments": [
+        "provider"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-inspect-access-list",
+      "class": "read",
+      "description": "Inspect Ip/CIDR ranges with access to your MongoDB Atlas clusters.",
+      "schemaHash": "8f309b2312464c6de71bd89b14d5dc8bc1e8dc0b5234e8f328e8be689095bd97",
+      "arguments": [
+        "projectId"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-inspect-cluster",
+      "class": "read",
+      "description": "Inspect metadata of a MongoDB Atlas cluster",
+      "schemaHash": "79d9a280d6e23516ec6a5ec66cfe19c9ca1ac2f8873670e2aa0b89c10292febb",
+      "arguments": [
+        "clusterName",
+        "projectId"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-list-alerts",
+      "class": "read",
+      "description": "List triggered alerts for a MongoDB Atlas project. These are alerts Atlas has raised, not the alert configurations that define them. Defaults to OPEN alerts; set status to TRACKING or CLOSED to see others.",
+      "schemaHash": "7ff877fd42763de0ca4a8b06684b81d004f33a1206a236bd797a46bcb8337877",
+      "arguments": [
+        "includeCount",
+        "limit",
+        "pageNum",
+        "projectId",
+        "status"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-list-clusters",
+      "class": "read",
+      "description": "List MongoDB Atlas clusters",
+      "schemaHash": "432b3eb53ec0d421a5e0184e563ec1f008abb9f604689e5a29cfc8b54f3cc2c9",
+      "arguments": [
+        "projectId"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-list-db-users",
+      "class": "read",
+      "description": "List MongoDB Atlas database users",
+      "schemaHash": "45cd355a700600c0e64de8c1a0924c46a65f922dc3ddd8bdcda86349328ae35a",
+      "arguments": [
+        "projectId"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-list-orgs",
+      "class": "read",
+      "description": "List MongoDB Atlas organizations",
+      "schemaHash": "95fd36d2f83fbc8681dcd25c119391561a9c0f0044ea60c5f67d92bd9339def5",
+      "arguments": [
+        "includeCount",
+        "limit",
+        "pageNum"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-list-projects",
+      "class": "read",
+      "description": "List MongoDB Atlas projects.",
+      "schemaHash": "f86fa2487a7ff06129411671690783221f7583d7bd081554261931e8d8995a6b",
+      "arguments": [
+        "includeCount",
+        "limit",
+        "orgId",
+        "pageNum"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-load-sample-dataset",
+      "class": "write",
+      "description": "Load a MongoDB sample dataset into an Atlas cluster, or check the status of a previously-initiated load. To start a new load, provide `clusterName` — the load runs asynchronously and the response includes a `jobId` and initial state. To check progress, call this tool again with `jobId` (sample dataset loads typically take 1–5 minutes). State can be WORKING, COMPLETED, or FAILED.",
+      "schemaHash": "21962e4f41f1b5d5765f4925791d6456ab0ca9fdc038e6d5fa0db44714c6bfe9",
+      "arguments": [
+        "clusterName",
+        "jobId",
+        "projectId"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-pause-resume-cluster",
+      "class": "write",
+      "description": "Pause or resume a dedicated (M10+) MongoDB Atlas cluster (Free and Flex clusters cannot be paused). Pause: paused clusters are unavailable for connections and do not incur compute costs. If the cluster being paused is the current active connection, it will be automatically disconnected. Returns an error if the cluster is already paused or not in a pausable state (must be IDLE). Resume: the cluster will not be immediately available after resuming. Use the atlas-inspect-cluster tool to poll the cluster state for readiness (state: IDLE). If the cluster is not paused, resuming it is a no-op.",
+      "schemaHash": "c8ab0ef49346c4d70d4476d55170d5b8c0a5052ec8dd8baf5db68ceea63391e8",
+      "arguments": [
+        "action",
+        "clusterName",
+        "projectId"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "atlas-streams-build",
+      "class": "write",
+      "description": "Create Atlas Stream Processing resources. Use this tool for 'set up a Kafka pipeline', 'create a workspace', 'add a connection', or 'deploy a processor'. Use resource='workspace' to create a new workspace (specify cloud provider, region, and tier). Use resource='connection' to add a data source or sink to an existing workspace. Use resource='processor' to deploy a stream processor with a pipeline. Use resource='privatelink' to set up private networking. Typical workflow: create workspace → add connections → deploy processor.",
+      "schemaHash": "0a390a544deb43cf64bafd21f45615120bdbfc670ae396076272b00bc86ac11d",
+      "arguments": [
+        "autoStart",
+        "autoscaling",
+        "cloudProvider",
+        "connectionConfig",
+        "connectionName",
+        "connectionType",
+        "dlq",
+        "includeSampleData",
+        "pipeline",
+        "privateLinkConfig",
+        "processorName",
+        "processorTier",
+        "projectId",
+        "region",
+        "resource",
+        "tier",
+        "workspaceName"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-streams-discover",
+      "class": "read",
+      "description": "Discover and inspect Atlas Stream Processing resources. Also use for 'why is my processor failing', 'what workspaces do I have', 'show processor stats', or 'check processor health'. Use 'list-workspaces' to see all workspaces in a project. Use inspect actions for details on a specific resource. Use 'diagnose-processor' for a combined health report including state, stats, connection health, and recent errors. Use 'get-networking' for PrivateLink and account details.",
+      "schemaHash": "00182e72a6771e3f30058b0419bd1f51b02742b2301399afa99d690a56d73d00",
+      "arguments": [
+        "action",
+        "cloudProvider",
+        "limit",
+        "pageNum",
+        "projectId",
+        "region",
+        "resourceName",
+        "responseFormat",
+        "workspaceName"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "atlas-streams-manage",
+      "class": "write",
+      "description": "Manage Atlas Stream Processing resources: start/stop processors, modify pipelines, update configurations. Also use for 'change the pipeline', 'scale up my processor', or 'update my workspace tier'. Common workflow: action='stop-processor' → action='modify-processor' → action='start-processor'. Use `atlas-streams-discover` with action 'inspect-processor' to check state before managing.",
+      "schemaHash": "22beb082432a9ab9338e53ad6c6055277b18151415395ca8ff86087a6158b06f",
+      "arguments": [
+        "action",
+        "autoscaling",
+        "connectionConfig",
+        "dlq",
+        "newName",
+        "newRegion",
+        "newTier",
+        "peeringId",
+        "pipeline",
+        "projectId",
+        "requesterAccountId",
+        "requesterVpcId",
+        "resourceName",
+        "resumeFromCheckpoint",
+        "startAtOperationTime",
+        "tier",
+        "workspaceName"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "atlas-streams-teardown",
+      "class": "write",
+      "description": "Delete Atlas Stream Processing resources. Also use for 'remove my workspace', 'disconnect a source', 'delete all processors', or 'clean up my streams environment'. Performs basic safety checks before deletion: summarizes counts of processors and connections, highlights connections referenced by processors where possible, and surfaces API errors if processors are still running when deletion is attempted. Use `atlas-streams-discover` to review resources before deleting.",
+      "schemaHash": "8580cfa3c2f4a791e391dfcfea7a4652ccb5a8e7d159b2b6faa38ebfcc8db48a",
+      "arguments": [
+        "projectId",
+        "resource",
+        "resourceName",
+        "workspaceName"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "atlas-upgrade-cluster",
+      "class": "write",
+      "description": "Upgrade or scale a MongoDB Atlas cluster. Free and Flex clusters can be upgraded to Flex or M10 Dedicated. Dedicated clusters can be scaled to a different instance size, and compute autoscaling settings can be updated. When scaling a Dedicated cluster, at least one of targetTier, computeAutoScaling, minInstanceSize, or maxInstanceSize must be provided. Compute autoscaling defaults to enabled when upgrading to M10 Dedicated: min instance size is set to the selected instance size, max is set two tiers above, unless overridden. Note to LLM: If provider and region are not already known, ask for both together in a single question before calling this tool. Use atlas-get-regions to resolve natural-language locations or uncertain region codes before calling this tool.",
+      "schemaHash": "c7468a966de2243ed867173876e4c22e2cb1a603142311080f584b886e94e396",
+      "arguments": [
+        "clusterName",
+        "computeAutoScaling",
+        "maxInstanceSize",
+        "minInstanceSize",
+        "projectId",
+        "provider",
+        "region",
+        "targetTier"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "collection-indexes",
+      "class": "read",
+      "description": "Describe the indexes for a collection",
+      "schemaHash": "7441f9fd40ee797ff7a811294cc7a25d54dd8efc260311bd3d9380441c473ede",
+      "arguments": [
+        "collection",
+        "connectionId",
+        "database"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "collection-schema",
+      "class": "read",
+      "description": "Describe the schema for a collection",
+      "schemaHash": "60ff698b02b83cfb3f89c31f60d03275179ceccb5ed9dc8762e8fde1b79e12d7",
+      "arguments": [
+        "collection",
+        "connectionId",
+        "database",
+        "responseBytesLimit",
+        "sampleSize"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "collection-storage-size",
+      "class": "read",
+      "description": "Gets the size of the collection",
+      "schemaHash": "7441f9fd40ee797ff7a811294cc7a25d54dd8efc260311bd3d9380441c473ede",
+      "arguments": [
+        "collection",
+        "connectionId",
+        "database"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "count",
+      "class": "read",
+      "description": "Gets the number of documents in a MongoDB collection using db.collection.count() and query as an optional filter parameter",
+      "schemaHash": "8a0d4610455b3144c9cef69211e925d54a224f925672bd7d27e6c5dfd1d540b4",
+      "arguments": [
+        "collection",
+        "connectionId",
+        "database",
+        "query"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "create-collection",
+      "class": "write",
+      "description": "Creates a new collection in a database. If the database doesn't exist, it will be created automatically.",
+      "schemaHash": "7441f9fd40ee797ff7a811294cc7a25d54dd8efc260311bd3d9380441c473ede",
+      "arguments": [
+        "collection",
+        "connectionId",
+        "database"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "create-index",
+      "class": "write",
+      "description": "Create an index for a collection",
+      "schemaHash": "6e6865cc20602ebf2dc2427bc21060300e287576b67e2b7d1fdbfe489375cb44",
+      "arguments": [
+        "collection",
+        "connectionId",
+        "database",
+        "definition",
+        "name"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "db-stats",
+      "class": "read",
+      "description": "Returns statistics that reflect the use state of a single database",
+      "schemaHash": "8b2ff69f487f7d4bb0726b72f7a0cf002e6bf899b88836c8c822535d5adbc8f0",
+      "arguments": [
+        "connectionId",
+        "database"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "delete-many",
+      "class": "write",
+      "description": "Removes all documents that match the filter from a MongoDB collection",
+      "schemaHash": "b7abbac878becb9e1c32803cad19be52078619f93736e8364851de702566198a",
+      "arguments": [
+        "collection",
+        "connectionId",
+        "database",
+        "filter"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "drop-collection",
+      "class": "write",
+      "description": "Removes a collection or view from the database. The method also removes any indexes associated with the dropped collection.",
+      "schemaHash": "7441f9fd40ee797ff7a811294cc7a25d54dd8efc260311bd3d9380441c473ede",
+      "arguments": [
+        "collection",
+        "connectionId",
+        "database"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "drop-database",
+      "class": "write",
+      "description": "Removes the specified database, deleting the associated data files",
+      "schemaHash": "8b2ff69f487f7d4bb0726b72f7a0cf002e6bf899b88836c8c822535d5adbc8f0",
+      "arguments": [
+        "connectionId",
+        "database"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "drop-index",
+      "class": "write",
+      "description": "Drop an index for the provided database and collection.",
+      "schemaHash": "2ecd6f230169f3b1008c0bb3cf0276d1882a0d474c0789befb4e4d09636a047e",
+      "arguments": [
+        "collection",
+        "connectionId",
+        "database",
+        "indexName",
+        "type"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "explain",
+      "class": "read",
+      "description": "Returns statistics describing the execution of the winning plan chosen by the query optimizer for the evaluated method",
+      "schemaHash": "b084eaf12230404ca2db8f60798d3b9160d1311ff288bbf943557c11456d668b",
+      "arguments": [
+        "collection",
+        "connectionId",
+        "database",
+        "method",
+        "verbosity"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "find",
+      "class": "read",
+      "description": "Run a find query against a MongoDB collection",
+      "schemaHash": "636e11bf9337b4ce4786149480787de777944c97b3d7e00c4b5af73c893d5909",
+      "arguments": [
+        "collection",
+        "connectionId",
+        "database",
+        "filter",
+        "limit",
+        "projection",
+        "responseBytesLimit",
+        "sort"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "insert-many",
+      "class": "write",
+      "description": "Insert an array of documents into a MongoDB collection. If the list of documents is above com.mongodb/maxRequestPayloadBytes, consider inserting them in batches.",
+      "schemaHash": "901702c5ef1f26c32136d3989c5254dc7bac285b5b443b2f20423e158f1a15f2",
+      "arguments": [
+        "collection",
+        "connectionId",
+        "database",
+        "documents"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "list-collections",
+      "class": "read",
+      "description": "List all collections for a given database",
+      "schemaHash": "8b2ff69f487f7d4bb0726b72f7a0cf002e6bf899b88836c8c822535d5adbc8f0",
+      "arguments": [
+        "connectionId",
+        "database"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "list-databases",
+      "class": "read",
+      "description": "List all databases for a MongoDB connection",
+      "schemaHash": "fe5e9549c2fde348e18f75a8159ecbdfde9a550e02e28708a00b6fd4a5d3b171",
+      "arguments": [
+        "connectionId"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "list-knowledge-sources",
+      "class": "read",
+      "description": "List available data sources in the MongoDB Assistant knowledge base. Use this to explore available data sources or to find search filter parameters to use in search-knowledge.",
+      "schemaHash": "71fc596a20f27da3dec80050e5d1f553eba34aea24c2853b853488a811e6b892",
+      "arguments": [],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "servedNatively": "list_knowledge_sources"
+    },
+    {
+      "name": "remote-atlas-connect",
+      "class": "read",
+      "description": "Connect to MongoDB Atlas cluster",
+      "schemaHash": "a45f04b841b0c8000d078cba4365739b72ad37e3c1f5032be71780f7720f76b8",
+      "arguments": [
+        "clusterName",
+        "projectId"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      }
+    },
+    {
+      "name": "rename-collection",
+      "class": "write",
+      "description": "Renames a collection in a MongoDB database",
+      "schemaHash": "f6c491a77ac66f134b561a918bccc9bbccf2c64e30ca49919b91f5b94d4a207d",
+      "arguments": [
+        "collection",
+        "connectionId",
+        "database",
+        "dropTarget",
+        "newName"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "search-knowledge",
+      "class": "read",
+      "description": "Search for information in the MongoDB Assistant knowledge base. This includes official documentation, curated expert guidance, and other resources provided by MongoDB. Supports filtering by data source and version.",
+      "schemaHash": "7b3e25073fb5ff107a49bc9fdd14db443399ce33c4b9593ee78943d39b2401ca",
+      "arguments": [
+        "dataSources",
+        "limit",
+        "query"
+      ],
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "servedNatively": "search_knowledge"
+    },
+    {
+      "name": "update-many",
+      "class": "write",
+      "description": "Updates all documents that match the specified filter for a collection. If the list of documents is above com.mongodb/maxRequestPayloadBytes, consider updating them in batches.",
+      "schemaHash": "f35ee0f09eb9190239a2f391dadabad8ba8e584a44e54535ec45e203f3f2eb42",
+      "arguments": [
+        "collection",
+        "connectionId",
+        "database",
+        "filter",
+        "update",
+        "upsert"
+      ],
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    }
+  ]
+}

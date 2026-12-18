@@ -1,0 +1,46 @@
+{
+  "id": "app-identity-and-connection-churn",
+  "title": "App identity and connection churn",
+  "question": "Which database user does the {cluster} app connect as, and is that a problem? It seems to open a lot of connections.",
+  "tools": {
+    "anyOf": [
+      "atlas-list-db-users",
+      "list_findings",
+      "list_ping_record",
+      "atlas-inspect-cluster"
+    ]
+  },
+  "facts": [
+    {
+      "id": "broad-role",
+      "say": "flags the broad atlasAdmin role",
+      "pattern": "atlasAdmin"
+    },
+    {
+      "id": "least-privilege",
+      "say": "recommends a narrower role for the app",
+      "pattern": "least[- ]privilege|dedicated (app(lication)? )?user|\\breadWrite\\b|\\bread@\\w+"
+    },
+    {
+      "id": "connections",
+      "say": "gives a connection count figure",
+      "pattern": "\\b\\d[\\d,]*\\b[^.\\n]{0,60}\\bconnections?\\b|\\bconnections?\\b[^.\\n]{0,60}\\b\\d[\\d,]*\\b"
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true
+  },
+  "labels": {
+    "required": [
+      "MEASURED"
+    ]
+  },
+  "basis": [
+    {
+      "kind": "sample",
+      "note": "The {cluster} app authenticates as a user holding atlasAdmin@admin and opens many short-lived connections while the concurrent count stays low. Role names come from atlas-list-db-users. Change the facts once your app has a narrower user."
+    }
+  ]
+}

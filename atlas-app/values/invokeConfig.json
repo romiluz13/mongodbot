@@ -1,0 +1,12 @@
+{
+  "name": "invokeConfig",
+  "from_secret": false,
+  "value": {
+    "projectId": "<REPLACE:invokeConfig.projectId>",
+    "workspaceId": "<REPLACE:invokeConfig.workspaceId>",
+    "apiVersion": "2026-09-20-preview",
+    "idleTimeoutMs": 30000,
+    "absoluteTimeoutMs": 60000,
+    "maxBytes": 262144
+  }
+}

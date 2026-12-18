@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the MongoDBot weekly update on Sunday before the morning brief
+
+[Timer]
+OnCalendar=Sun *-*-* 03:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

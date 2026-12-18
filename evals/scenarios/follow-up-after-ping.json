@@ -1,0 +1,27 @@
+{
+  "id": "follow-up-after-ping",
+  "title": "Follow-up about a message MongoDBot sent on its own",
+  "ping": true,
+  "turns": [
+    {
+      "question": "What was the last thing you sent me on your own, without my asking? Say what it was about, quote the ids and figures in it, and say why you sent it.",
+      "quotesPing": true
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true
+  },
+  "basis": [
+    {
+      "kind": "live",
+      "source": "atlas-app/lib/deliver/render.js",
+      "note": "An unsolicited result is sent as a 'MongoDBot finding' message and the chat page labels it finding. The runner reads that message from the page before it asks, and the reply has to quote two of its ids or figures (one when it holds only one)."
+    },
+    {
+      "kind": "sample",
+      "note": "Needs a finding MongoDBot sent on its own in the last 24 hours on the chat page; with none, nothing is asked and the scenario is partial."
+    }
+  ]
+}
