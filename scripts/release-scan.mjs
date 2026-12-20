@@ -259,6 +259,10 @@ export function scanText(file, text, { names = NAME_HASHES, depth = 0 } = {}) {
 // changed file has to be opened again.
 export const REVIEWED = {
   // A screenshot of the chat page filled with invented data; its only PNG chunks are IHDR, IDAT and IEND.
+  "site/src/assets/hero.jpg": ["df3ac736631dc136afc081815ee5db812cdba78d929b5f6349c72f0b83a8e7d9"],
+  "site/src/assets/hero-tall.jpg": ["7fd9692a4c40155c259ff787f9c193c73b0955c17140c7fe22a25382ff9c815f"],
+  "site/src/assets/dawn.jpg": ["a2635de8df764a8f4cee26f4ac516a6538b1e85220a25e188c512bdc54ac8367"],
+  "site/src/assets/gate.jpg": ["a1f2645197cf747e2cc7a975281cdccf7ae5ee0a0342fc5ac91759ef70fb1e0a"],
   "docs/images/chat-page.png": ["a4b31269d98ae8141728224532cc46b6315ea794f509462ca7da11ccb5323737"],
 };
 export const UNREAD = "archive, compressed or other content that cannot be read whole";

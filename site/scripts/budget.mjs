@@ -14,6 +14,7 @@ const gz = (buffer) => gzipSync(buffer, { level: 9 }).length;
 const all = readdirSync(dist, { recursive: true }).map(String);
 const scripts = all.filter((file) => file.endsWith(".js"));
 const fonts = all.filter((file) => /\.(woff2?|ttf|otf)$/.test(file));
+const base = (process.env.SITE_BASE ?? "/").replace(/\/?$/, "/");
 const html = read("index.html").toString();
 
 const imports = (file, kind) => {
@@ -33,7 +34,7 @@ const closure = (entries, skip = new Set()) => {
   return seen;
 };
 
-const external = [...html.matchAll(/<(?:script[^>]*\ssrc|link[^>]*rel="modulepreload"[^>]*\shref)="\/([^"]+)"/g)].map((found) => found[1]);
+const external = [...html.matchAll(/<(?:script[^>]*\ssrc|link[^>]*rel="modulepreload"[^>]*\shref)="(\/[^"]+)"/g)].map((found) => found[1].slice(base.length));
 const inline = [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((found) => found[1]).join("\n");
 const before = closure(external);
 const lazy = closure([...before].flatMap((file) => imports(file, "dynamic")), before);

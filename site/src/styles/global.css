@@ -12,13 +12,13 @@
 }
 
 :root {
-  --paper: #eef2f6;
-  --ink: #17204a;
-  --night: #232a5c;
-  --amber: #8a5300;
-  --signal: #e89b00;
-  --green: #12674f;
-  --line: #d3dae6;
+  --paper: #fbf6ef;
+  --ink: #001e2b;
+  --night: #023430;
+  --amber: #00684a;
+  --signal: #00ed64;
+  --green: #00684a;
+  --line: #d9d3c8;
   --display: "Bricolage", "Avenir Next", system-ui, sans-serif;
   --text: "Atkinson Next", system-ui, sans-serif;
 }
@@ -47,16 +47,37 @@ section.wrap { padding-block: clamp(2.5rem, 7vw, 5.5rem) 0; }
 .top nav a { padding-block: 0.35rem; }
 .brand { display: inline-flex; align-items: center; gap: 0.5rem; font: 700 1.2rem var(--display); text-decoration: none; }
 
-.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2rem clamp(2rem, 5vw, 4.5rem); align-items: start; }
-section.hero.wrap { padding-top: clamp(0.75rem, 3vw, 2.5rem); }
-.hero-text p { max-width: 54ch; }
+/* The page is one night: slate from the top, a sunrise at the brief, then day. */
+.night { background: var(--ink); color: #dcece5; padding-bottom: clamp(2rem, 6vw, 5rem); }
+.night a { color: #dcece5; }
+.night h1, .night h2, .night h3 { color: #fbf6ef; }
+.top { position: absolute; inset: 0 0 auto 0; z-index: 3; color: #fbf6ef; }
+.top a { color: #fbf6ef; }
+
+.hero { position: relative; display: grid; isolation: isolate; }
+.hero-art, .hero-text { grid-area: 1 / 1; }
+.hero-art { display: block; min-height: 0; }
+.hero-art img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 78% 100%; }
+.hero { min-height: min(100svh, 56.25vw); }
+.hero-text { align-self: center; z-index: 1; padding-block: 5rem 2rem; }
+.hero-text > div { max-width: min(30rem, 42vw); }
+.hero-text h1 { color: #fbf6ef; }
+/* The sky fades into the page below, so the art has no hard edge. */
+.hero::after { content: ""; position: absolute; inset: auto 0 0 0; height: 18%; background: linear-gradient(transparent, var(--ink)); pointer-events: none; }
+.small { font-size: 0.9rem; opacity: 0.85; margin: 0; }
+.buttons { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.watch { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2rem clamp(2rem, 5vw, 4.5rem); align-items: start; }
+.hero-about p { max-width: 54ch; }
 .lede { font-size: 1.2rem; line-height: 1.5; }
 .status { border-left: 4px solid var(--amber); padding-left: 0.9rem; }
-.action { display: inline-block; background: var(--ink); color: var(--paper); padding: 0.75rem 1.25rem; border-radius: 999px; font-weight: 700; text-decoration: none; }
-.action:hover { background: var(--night); text-decoration: underline; }
+.action, .night a.action { display: inline-block; background: var(--signal); color: var(--ink); border: 2px solid var(--signal); padding: 0.7rem 1.35rem; border-radius: 999px; font-weight: 700; text-decoration: none; }
+.action.quiet, .night a.action.quiet { background: rgb(0 30 43 / 0.55); color: #fbf6ef; border-color: #7fa596; }
+.action:hover { text-decoration: underline; }
 
 .dial-box { position: relative; width: 100%; max-width: 35rem; aspect-ratio: 1; margin-inline: auto; }
 .dial-box canvas, .dial { display: block; width: 100%; height: 100%; }
+/* The dial is drawn in ink, so on the night it sits on its own moon. */
+.dial-box, .day-dial { border-radius: 50%; background: radial-gradient(circle closest-side, #f3f8f5 99%, transparent 100%); box-shadow: 0 0 5rem rgb(0 237 100 / 0.18); }
 .dial-box canvas { position: absolute; inset: 0; }
 /* The labels stay in the SVG above the canvas, which is appended after it. */
 .dial-box .dial { position: relative; z-index: 1; }
@@ -78,16 +99,25 @@ html:not([data-renderer="poster"]) .dial-box .dial-marks { visibility: hidden; }
 .key-night { width: 1.1rem; height: 0.75rem; background: var(--night); }
 .hand-caption { font-size: 0.95rem; }
 
-.pillars { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 2rem; margin: 0; }
-.pillars li { border-top: 3px solid var(--ink); padding-top: 1rem; display: flex; flex-direction: column; }
+.pillars { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 2rem; margin: 0; }
+.night .limit, .night .status { color: inherit; border-color: var(--signal); }
+.pillars li { border-top: 3px solid var(--signal); padding-top: 1rem; display: flex; flex-direction: column; }
 .limit { color: var(--ink); border-left: 4px solid var(--amber); padding-left: 0.8rem; font-size: 0.98rem; }
 
 .messages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 2rem; align-items: start; margin-bottom: 1.5rem; }
 .messages figcaption { margin-bottom: 0.6rem; }
+.dawn { background: linear-gradient(var(--ink), #2c4b55 22%, #b99a8f 58%, var(--paper)); padding-top: clamp(1rem, 4vw, 3rem); }
+.dawn-art { display: block; width: 100%; }
+.dawn-art img { display: block; width: 100%; height: min(66vw, 52rem); object-fit: cover; object-position: 50% 70%; mask-image: linear-gradient(transparent, #000 22%, #000 80%, transparent); }
+.gate-art img { display: block; width: 100%; height: auto; border-radius: 1rem; margin-bottom: 1.25rem; }
 .message { margin: 0; background: #fff; border-radius: 1.25rem 1.25rem 1.25rem 0.25rem; padding: 1.1rem 1.25rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .day-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(2rem, 5vw, 4.5rem); }
 .day-dial { position: sticky; top: 1.5rem; align-self: start; width: 100%; max-width: 32rem; aspect-ratio: 1; }
+.night .moments li { border-color: #1d4650; }
+/* The legend uses the dial's colours, so it sits on the dial's paper. */
+.night .keys { background: #f3f8f5; color: var(--ink); border-radius: 1rem; padding: 1rem 1.1rem; }
+.night :focus-visible, .top :focus-visible { outline-color: var(--signal); }
 .day-hand { display: none; }
 .moments { list-style: none; margin: 0; padding: 0; }
 .moments li { border-top: 1px solid var(--line); padding-block: 1.5rem; }
@@ -102,10 +132,10 @@ html:not([data-renderer="poster"]) .dial-box .dial-marks { visibility: hidden; }
 .card dd { margin: 0 0 0.8rem; }
 .card pre { margin: 0; white-space: pre-wrap; }
 .card-where { font-size: 0.95rem; }
-.card-actions { display: flex; gap: 0.75rem; margin: 0; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0; }
 .card-opens { margin: 0.9rem 0; font-size: 0.95rem; }
 .fake { display: flex; align-items: center; border: 2px solid var(--ink); border-radius: 0.4rem; padding: 0.35rem 1rem; font-weight: 700; }
-.approve-fake { flex: 1; border-style: dashed; background: var(--paper); }
+.approve-fake { flex: 1; min-width: 0; border-style: dashed; background: var(--paper); }
 .approve figcaption { margin-top: 0.75rem; font-size: 0.95rem; }
 
 table { border-collapse: collapse; width: 100%; max-width: 62rem; margin-bottom: 1.5rem; }
@@ -124,13 +154,21 @@ pre { font: 0.9rem/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .files { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; margin-bottom: 1.5rem; }
 
 @media (max-width: 56rem) {
-  .hero, .split { grid-template-columns: minmax(0, 1fr); }
+  .watch, .split { grid-template-columns: minmax(0, 1fr); }
+  /* Text first, then the tall art under it: no words over the towers on a small screen. */
+  .hero { min-height: 0; }
+  .hero-art { grid-area: 2 / 1; }
+  .hero-text { grid-area: 1 / 1; padding-block: 1.5rem 1rem; }
+  /* In the flow, so a menu that wraps at large text sizes pushes the headline down instead of covering it. */
+  .top { position: static; width: 100%; padding-inline: 1.25rem; background: var(--ink); }
+  .hero-text > div { max-width: 36rem; }
   .day-grid { display: block; }
   /* Not sticky in one column: the headings would slide under it, and a dial small enough to leave room cannot be read. */
   .day-dial { position: static; max-width: 35rem; margin-inline: auto; }
 }
 @media (max-width: 40rem) {
   body { font-size: 1rem; }
+  .top nav { font-size: 0.95rem; gap: 0 1.1rem; }
   .lede { font-size: 1.05rem; }
   /* The dial's text is sized in its own 460-unit box, which is narrow here. */
   .dial .dial-arc { font-size: 18px; }
@@ -154,6 +192,7 @@ pre { font: 0.9rem/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
   @media (prefers-reduced-motion: no-preference) and (min-width: 56.01rem) {
     .day-grid { view-timeline: --day block; }
     .moments li { min-height: 55vh; }
+    .moments li:last-child { min-height: 30vh; }
     /* Longhands, with the timeline in its own rule: the CSS minifier folds it into the animation shorthand, which browsers reject. */
     .day-hand { display: inline; animation: day-hand 1ms linear both; }
     .day-grid .day-hand { animation-timeline: --day; animation-range: contain; }

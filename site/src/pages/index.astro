@@ -5,27 +5,47 @@ import Mark from "../components/Mark.astro";
 import { copy } from "../data/copy.mjs";
 import { repository } from "../data/repository.mjs";
 import { rows } from "../data/schedule.mjs";
+import { getImage } from "astro:assets";
+import heroWide from "../assets/hero.jpg";
+import heroTall from "../assets/hero-tall.jpg";
+import dawn from "../assets/dawn.jpg";
+import gate from "../assets/gate.jpg";
 import "../styles/global.css";
 
-const { hero, dial, pillars, says, day, approve, leaves, quickstart, status } = copy;
+const { art, hero, dial, pillars, says, day, approve, leaves, quickstart, status } = copy;
 const row = (id) => rows.find((r) => r.id === id);
 const file = (path) => `${repository}/blob/HEAD/${path}`;
 const command = (code) => (repository ? code.replace("<address of this repository>", repository) : code);
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+// Art direction: a wide scene beside the headline, a tall crop under it on a phone.
+const sized = async (image, widths) => (await Promise.all(widths.map(async (width) => `${(await getImage({ src: image, width, format: "avif", quality: 58 })).src} ${width}w`))).join(", ");
+const picture = {
+  wide: await sized(heroWide, [1280, 1800, 2400]),
+  tall: await sized(heroTall, [640, 960]),
+  dawn: await sized(dawn, [720, 1200, 1800]),
+  gate: await sized(gate, [640, 1000, 1400]),
+};
+const fallback = {
+  hero: (await getImage({ src: heroWide, width: 1600, format: "webp", quality: 70 })).src,
+  dawn: (await getImage({ src: dawn, width: 1200, format: "webp", quality: 70 })).src,
+  gate: (await getImage({ src: gate, width: 1000, format: "webp", quality: 70 })).src,
+};
 ---
 <!doctype html>
 <html lang="en" data-renderer="poster">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#001e2b" />
     <title>{copy.title}</title>
     <meta name="description" content={hero.subline.text + " " + hero.limit.text} />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href={base + "favicon.svg"} type="image/svg+xml" />
     <link rel="preload" href={display} as="font" type="font/woff2" crossorigin />
   </head>
   <body>
     <a class="skip" href="#content">{copy.skip}</a>
     <header class="top wrap">
-      <a class="brand" href="/"><Mark /> <span>{copy.name}</span></a>
+      <a class="brand" href={base}><Mark /> <span>{copy.name}</span></a>
       <nav aria-label={copy.nav.label}>
         <a href="#quickstart">{copy.nav.quickstart}</a>
         <a href="#leaves">{copy.nav.leaves}</a>
@@ -35,13 +55,33 @@ const command = (code) => (repository ? code.replace("<address of this repositor
     </header>
 
     <main id="content">
-      <section class="hero wrap">
-        <div class="hero-text">
-          <h1>{hero.headline.text}</h1>
-          <p class="lede">{hero.subline.text} {hero.limit.text}</p>
+      <div class="night">
+      <section class="hero" aria-labelledby="hero-h">
+        <picture class="hero-art">
+          <source media="(max-width: 56rem)" srcset={picture.tall} sizes="100vw" type="image/avif" />
+          <source srcset={picture.wide} sizes="100vw" type="image/avif" />
+          <img src={fallback.hero} width="2400" height="1350" alt={art.hero} fetchpriority="high" />
+        </picture>
+        <div class="hero-text wrap">
+          <div>
+            <h1 id="hero-h">{hero.awake.text}</h1>
+            <p class="lede">{hero.promise.text}</p>
+            <p class="buttons">
+              <a class="action" href="#quickstart">{hero.action}</a>
+              {repository && <a class="action quiet" href={repository}>{hero.source}</a>}
+            </p>
+            <p class="small">{day.missed.text}</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="wrap watch" aria-labelledby="watch-h">
+        <div class="hero-about">
+          <h2 id="watch-h">{hero.watchHeading}</h2>
+          <p class="lede">{hero.headline.text}</p>
+          <p>{hero.subline.text} {hero.limit.text}</p>
           <p class="status">{hero.status.text}</p>
           <p>{hero.providers.text} <a href="#leaves">{hero.providersLink}</a>.</p>
-          <p><a class="action" href="#quickstart">{hero.action}</a></p>
         </div>
         <figure class="hero-dial">
           <div class="dial-box" data-dial3d>
@@ -72,19 +112,6 @@ const command = (code) => (repository ? code.replace("<address of this repositor
         </ul>
       </section>
 
-      <section class="wrap says" aria-labelledby="says-h">
-        <h2 id="says-h">{says.heading}</h2>
-        <div class="messages">
-          {says.messages.map((message) => (
-            <figure>
-              <figcaption>{message.caption.text}</figcaption>
-              <blockquote class="message">{message.body}</blockquote>
-            </figure>
-          ))}
-        </div>
-        <p class="measure">{says.removed.text} <strong>{says.limit.text}</strong></p>
-      </section>
-
       <section class="wrap day" aria-labelledby="day-h">
         <h2 id="day-h">{day.heading}</h2>
         <p class="measure">{day.intro.text} {day.missed.text} {day.providers.text} <a href="#leaves">{hero.providersLink}</a>.</p>
@@ -112,10 +139,36 @@ const command = (code) => (repository ? code.replace("<address of this repositor
         </div>
       </section>
 
+      </div>
+
+      <div class="dawn">
+        <picture class="dawn-art">
+          <source srcset={picture.dawn} sizes="(max-width: 74rem) 100vw, 74rem" type="image/avif" />
+          <img src={fallback.dawn} width="1800" height="1200" alt={art.dawn} loading="lazy" />
+        </picture>
+      </div>
+
+      <section class="wrap says" aria-labelledby="says-h">
+        <h2 id="says-h">{says.heading}</h2>
+        <div class="messages">
+          {says.messages.map((message) => (
+            <figure>
+              <figcaption>{message.caption.text}</figcaption>
+              <blockquote class="message">{message.body}</blockquote>
+            </figure>
+          ))}
+        </div>
+        <p class="measure">{says.removed.text} <strong>{says.limit.text}</strong></p>
+      </section>
+
       <section class="wrap approve" aria-labelledby="approve-h">
         <h2 id="approve-h">{approve.heading}</h2>
         <div class="split">
           <div>
+            <picture class="gate-art">
+              <source srcset={picture.gate} sizes="(max-width: 56rem) 100vw, 40rem" type="image/avif" />
+              <img src={fallback.gate} width="1400" height="933" alt={art.gate} loading="lazy" />
+            </picture>
             <p>{approve.how.text}</p>
             <p>{approve.sentinel}</p>
             <h3>{approve.limitsHeading}</h3>

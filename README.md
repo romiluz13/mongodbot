@@ -1,8 +1,10 @@
 # MongoDBot
 
-**It watches your Atlas project and changes nothing in it until you approve.**
+![A small watchkeeper robot with a lantern sits under three glowing towers of documents. Copies travel from the middle tower to the other two, and stars above draw a leaf.](site/src/assets/hero.jpg)
 
-A 7 a.m. Atlas brief: what changed, what is missing, and what needs your OK.
+**It watches your Atlas project while you sleep.** A 7 a.m. Atlas brief: what changed, what is missing, and what needs your OK.
+
+It watches your Atlas project and changes nothing in it until you approve.
 
 [![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
@@ -17,6 +19,8 @@ A 7 a.m. Atlas brief: what changed, what is missing, and what needs your OK.
 [See it work without an account](#try-it-without-an-account) · [Quickstart](#quickstart) · [What leaves your machine](#what-leaves-your-machine) · [What it will not do](#what-it-will-not-do)
 
 ## What it does
+
+<img src="site/src/assets/dawn.jpg" alt="At sunrise the robot holds out a single page." width="100%">
 
 An Atlas project raises alerts, collects index suggestions and keeps backups and access lists whether or not anyone is looking. MongoDBot is a personal agent for one MongoDB Atlas project. It checks without being asked, briefs you every morning, and labels each claim in its answers as measured, documented or inferred, after [checking that the evidence it cites exists](#-shows-its-evidence). It runs on your machine and sends data, your conversation text included, to [outside providers](#what-leaves-your-machine).
 
@@ -56,6 +60,8 @@ The agent (`claude-haiku-5-5`, or a Gemini model when you give only a Gemini key
 > **Limit:** the check is that the cited evidence exists, not that the claim is right. Judge each claim from the evidence it cites.
 
 ### ✋ Asks before it changes
+
+<img src="site/src/assets/gate.jpg" alt="The robot holds up one card beside a tower and waits." width="480">
 
 The agent has no tool that writes to your cluster. It records a **write proposal**: tool, arguments, target and expected effect. A second model call checks it, you see it as a card on the local chat page, and it runs only when you press Approve, with a [second credential that only the runner holds](docs/adr/0001-agent-reads-only-the-runner-writes.md). That second model call is the Sentinel: it sees only the proposal and the tool's catalogue entry, never your chat. [Removing an access list entry or a database user](docs/approvals.md#removing-an-access-list-entry-or-a-database-user) is checked more strictly.
 

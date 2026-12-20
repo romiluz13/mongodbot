@@ -30,7 +30,25 @@ export const copy = {
   nav: { label: "Sections", quickstart: "Quickstart", leaves: "What leaves your machine", status: "Status", source: "Source" },
   skip: "Skip to content",
 
+  art: {
+    hero: "A small watchkeeper robot with a lantern sits under three glowing towers of documents. Copies travel from the middle tower to the other two, and stars above draw a leaf.",
+    dawn: "At sunrise the robot holds out a single page.",
+    gate: "The robot holds up one card beside a tower and waits.",
+  },
+
   hero: {
+    awake: claim(
+      "It watches your Atlas project while you sleep.",
+      "It checks without being asked, briefs you every morning",
+      "New alerts and findings wait during quiet hours",
+    ),
+    promise: claim(
+      "A brief at 07:00, and it changes nothing until you approve.",
+      "| 07:00 in your zone | a morning brief",
+      "changes nothing in it until you approve",
+    ),
+    source: "View on GitHub",
+    watchHeading: "Awake on a schedule",
     headline: claim(
       "It watches your Atlas project and changes nothing in it until you approve.",
       "It watches your Atlas project and changes nothing in it until you approve.",
@@ -47,7 +65,7 @@ export const copy = {
     providers,
     providersLink: "See what leaves your machine",
     status,
-    action: "Read the quickstart",
+    action: "Get started",
   },
 
   dial: {

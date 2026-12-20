@@ -1,7 +1,7 @@
 // Geometry shared by the SVG dial and the 3D dial, so both draw the same marks. Angles are degrees clockwise from midnight at the top.
 import { schedule } from "./schedule.mjs";
 
-export const colors = { paper: "#EEF2F6", ink: "#17204A", night: "#232A5C", amber: "#8A5300", signal: "#E89B00", line: "#D3DAE6" };
+export const colors = { paper: "#F3F8F5", ink: "#001E2B", night: "#023430", amber: "#00684A", signal: "#00ED64", line: "#CFE0D8" };
 
 export const radius = { bandIn: 118, bandOut: 198, tickIn: 176, tickOut: 192, dot: 161, advisor: 146, arc: 130, briefOut: 205, numeral: 217, handIn: 150 };
 
