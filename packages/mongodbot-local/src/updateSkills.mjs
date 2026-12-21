@@ -1,7 +1,6 @@
 import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-const REPO = "https://github.com/mongodb/agent-skills";
 // The plugin folders under plugins/ leave the front-door `mongodb` skill out; skills/ holds every one.
 const SKILLS_PATH = "skills/";
 const short = (commit) => commit.slice(0, 7);
@@ -45,9 +44,16 @@ export function createSkills({ agentDir, exec, cloneInto, now }) {
       if (!oldManifest) throw new Error("no mongodb-agent-skills manifest in " + fixturesDir);
       const names = [...new Set(readFileSync(path.join(fixturesDir, oldManifest), "utf8").trim().split("\n").map((line) => line.split("  ")[1]).filter((file) => file.includes("/")).map((file) => file.split("/")[0]))];
       const checkout = await cloneInto(commit);
+      const upstream = readdirSync(path.join(checkout, SKILLS_PATH), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && existsSync(path.join(checkout, SKILLS_PATH, entry.name, "SKILL.md")))
+        .map((entry) => entry.name);
+      const failed = [
+        ...upstream.filter((name) => !names.includes(name)).map((name) => "added " + name),
+        ...names.filter((name) => !upstream.includes(name)).map((name) => "removed " + name),
+      ];
+      if (failed.length) return { ok: false, failed, reason: "held: review changed skill folders" };
       for (const name of names) {
         const from = path.join(checkout, SKILLS_PATH, name);
-        if (!existsSync(from)) throw new Error(`${name} is no longer in ${REPO} at ${commit.slice(0, 7)}`);
         rmSync(path.join(skillsDir, name), { recursive: true, force: true });
         cpSync(from, path.join(skillsDir, name), { recursive: true });
       }

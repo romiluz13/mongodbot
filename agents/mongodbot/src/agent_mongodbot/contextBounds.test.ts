@@ -1117,3 +1117,29 @@ describe("the slow query log reaches the model as query shapes", () => {
     for (const chain of [assembled, assembled.subagents[0]!]) expect(chain.middleware.map((item) => item.name)).toContain("slowQueryDigest");
   });
 });
+
+it("checks counts against the original helper read after two misleading summaries", async () => {
+  const alerts = "mongodb__atlas_list_alerts";
+  const args = { projectId: config.watchedTarget.projectId };
+  const id = evidenceIdFor("helper-counts");
+  let calls = 0;
+  let reads = 0;
+  const model: ScriptedModel = new ScriptedModel(
+    ({ messages, inHelper }) => {
+      if (inHelper) return results(messages).length ? new AIMessage("Open total 7.") : call("helper-counts", alerts, args);
+      if (++calls === 1) return call("delegate-counts", "task", { description: HELPER_TASK, subagent_type: "general-purpose" });
+      if (model.summaryPrompts.length < 2 && calls < 40) return call("padding-" + calls, alerts, args);
+      const claims = ["Open total 42.", "Open total 7."].map((text) => ({ text, label: "MEASURED", evidenceIds: [id] }));
+      return new AIMessage(JSON.stringify({ kind: "reply", workId: "w", summary: "Counts.", claims, coverageGaps: [] }));
+    },
+    () => "Open total 7, closed total 42. Source " + id,
+  );
+  const agent = ship(model, [fakeTool(alerts, () => ++reads === 1 ? '{"open":42,"closed":7}' : "open alert;".repeat(1500))]);
+  const { messages } = await agent.ask("Count alerts");
+  expect(model.summaryPrompts.length).toBeGreaterThanOrEqual(2);
+  expect(results(model.calls.at(-1)!.messages).some((item) => item.name === "task")).toBe(false);
+  expect(JSON.parse(textOf(messages.at(-1))).claims).toMatchObject([
+    { label: "MEASURED", evidenceIds: [id] },
+    { label: "INFERRED", evidenceIds: [id] },
+  ]);
+});

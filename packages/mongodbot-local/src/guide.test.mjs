@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { parseEnv } from "node:util";
@@ -30,10 +31,11 @@ function checkout() {
 const CONFIGS = [{ clientId: "mcp-client", roles: ["GROUP_DATA_ACCESS_READ_ONLY"] }, { clientId: "w-client", roles: ["GROUP_OWNER"] }];
 const listed = (configs) => ({ status: 0, stdout: JSON.stringify({ results: configs }) });
 
-async function guide(t, made, answers = ANSWERS, { fail, platform = "linux", probeAgent = async () => ({ state: "ok" }), readAlerts = async () => ({ ok: true }), verify, beats = true, reply = () => undefined, chat = async () => ({ ok: true }), telegramFetch, sleep = async () => {}, sshConnection = "", envs = [] } = {}) {
+async function guide(t, made, answers = ANSWERS, { fail, platform = "linux", probeAgent = async () => ({ state: "ok" }), readAlerts = async () => ({ ok: true }), checkKey = async () => ({ state: "ok" }), verify, beats = true, reply = () => undefined, chat = async () => ({ ok: true }), telegramFetch, sleep = async () => {}, sshConnection = "", envs = [] } = {}) {
   const asked = [];
   const ran = [];
   const said = [];
+  const prompts = {};
   const run = (command, args, options) => {
     const line = [command, ...args].join(" ");
     ran.push(line);
@@ -45,14 +47,15 @@ async function guide(t, made, answers = ANSWERS, { fail, platform = "linux", pro
     if (beats && line.startsWith("systemctl --user enable")) writeFileSync(path.join(made.runnerDir, "runner-ready"), JSON.stringify({ pid: process.pid, at: Date.now() + 1000 }));
     const own = reply(line);
     if (own) return { stdout: "", stderr: "", ...own };
+    if (line.startsWith("loginctl show-user")) return { status: 0, stdout: "Linger=yes\n", stderr: "" };
     if (fail === line) return { status: 1, stdout: "", stderr: "" };
     if (line.startsWith("atlas api remoteMcpConfigurations listGroupMcpConfigs")) return { ...listed(CONFIGS), stderr: "" };
     if (line === "systemctl --user is-enabled --quiet mongodbot-update.timer") return { status: 1, stdout: "", stderr: "" };
     return { status: 0, stdout: line === "pnpm run local:stack" ? INVOKE : "", stderr: "" };
   };
-  const ask = async (id) => (asked.push(id), answers[id] ?? "");
-  const code = await runGuide({ repo: made.repo, runnerDir: made.runnerDir, ask, run, say: (line) => said.push(line), timeZone: "Asia/Jerusalem", check: async () => [], platform, probeAgent, readAlerts, verify, chat, telegramFetch, pairingCode: () => "482913", sshConnection, sleep });
-  return { code, asked, ran, said: said.join("\n") };
+  const ask = async (id, question) => (asked.push(id), (prompts[id] = question), answers[id] ?? "");
+  const code = await runGuide({ repo: made.repo, runnerDir: made.runnerDir, ask, run, say: (line) => said.push(line), timeZone: "Asia/Jerusalem", check: async () => [], platform, probeAgent, readAlerts, checkKey, verify, chat, telegramFetch, pairingCode: () => "482913", sshConnection, sleep });
+  return { code, asked, ran, prompts, said: said.join("\n") };
 }
 const envOf = (file) => parseEnv(readFileSync(file, "utf8"));
 
@@ -139,7 +142,7 @@ test("with full control it keeps the writer for the runner alone and opens only 
   assert.deepStrictEqual([gated.clusters.enabled, gated.clusters.tiers, gated.pauseResume.enabled, gated.projects.enabled], [true, ["M10", "M20", "M30"], true, false]);
 });
 
-test("an agent can answer everything that is not a secret, and then only the keys are asked for", async (t) => {
+test("pre-filled answers leave private choices and credentials to the owner", async (t) => {
   const made = checkout();
   t.after(() => rmSync(made.dir, { recursive: true, force: true }));
   setAnswers(made.runnerDir, ["projectId=" + GROUP, "clusterName=watched", "databaseName=app", "changes=none", "updates=no", "memoryTest=yes", "agentId=mcp-client", "readerId=sa-client"]);
@@ -147,10 +150,10 @@ test("an agent can answer everything that is not a secret, and then only the key
   assert.throws(() => setAnswers(made.runnerDir, ["agentSecret=x"]), /secret/);
   assert.throws(() => setAnswers(made.runnerDir, ["changes=everything"]), /full or none/);
   const left = () => guideStatus({ repo: made.repo, runnerDir: made.runnerDir }).filter((q) => !q.answered).map((q) => q.id);
-  assert.deepStrictEqual(left(), ["create", "modelKey", "voyageKey", "telegramToken"]);
+  assert.deepStrictEqual(left(), ["timeZone", "create", "modelKey", "voyageKey", "telegramToken"]);
   const { asked, code } = await guide(t, made);
   assert.strictEqual(code, 0);
-  assert.deepStrictEqual(asked, ["modelKey", "voyageKey", "telegramToken", "create", "agentSecret", "readerSecret"]);
+  assert.deepStrictEqual(asked, ["timeZone", "modelKey", "voyageKey", "telegramToken", "interruptCriticalCapacity", "create", "agentSecret", "readerSecret"]);
   assert.deepStrictEqual(left(), []);
 });
 
@@ -223,7 +226,7 @@ test("a probe's output never reaches the terminal", () => {
 test("the user manager is probed quietly", async (t) => {
   const made = scratch(t);
   const quiet = [];
-  const code = await runGuide({ repo: made.repo, runnerDir: made.runnerDir, ask: async (id) => ANSWERS[id] ?? "", run: (command, args, options) => (quiet.push([[command, ...args].join(" "), options?.quiet === true]), { status: 1, stdout: "", stderr: "" }), say: () => {}, check: async () => [], platform: "linux", probeAgent: async () => ({ state: "ok" }), readAlerts: async () => ({ ok: true }), chat: async () => ({ ok: true }), sleep: async () => {} });
+  const code = await runGuide({ repo: made.repo, runnerDir: made.runnerDir, ask: async (id) => ANSWERS[id] ?? "", run: (command, args, options) => (quiet.push([[command, ...args].join(" "), options?.quiet === true]), { status: 1, stdout: "", stderr: "" }), say: () => {}, check: async () => [], platform: "linux", probeAgent: async () => ({ state: "ok" }), readAlerts: async () => ({ ok: true }), checkKey: async () => ({ state: "ok" }), chat: async () => ({ ok: true }), sleep: async () => {} });
   assert.strictEqual(code, 1);
   for (const [line, wasQuiet] of quiet) if (/show-environment|is-active|is-enabled|auth status|systemctl --user show /.test(line)) assert.ok(wasQuiet, line);
 });
@@ -663,4 +666,274 @@ test("a problem that something else already covers is warned about, and setup st
   assert.match(said, /running and watching/);
   assert.match(said, /to put right when you can:\n- HTTP 400: limit reached\. The backup answers instead\.: check the spending limit/);
   assert.doesNotMatch(said, /not right yet/);
+});
+
+test("Enter starts read-only and guides the owner to a first live check in private chat", async (t) => {
+  const made = scratch(t);
+  const { code, asked, said } = await guide(t, made, { ...ANSWERS, changes: "" });
+  assert.strictEqual(code, 0);
+  assert.strictEqual(valuesOf(made)._writes, false);
+  assert.ok(!asked.includes("writerId") && !asked.includes("paid"));
+  assert.match(said, /Read-only.*open Atlas alerts.*5 minutes/);
+  assert.match(said, /Ask.*latest.*couldn.t check/);
+  assert.doesNotMatch(said, /mcp-secret|sa-secret|sk-ant-key/);
+});
+
+test("only an affirmative setup answer enables overnight capacity notices and reruns preserve the choice", async (t) => {
+  for (const answer of ["", "no", "yes"]) {
+    const made = scratch(t);
+    const first = await guide(t, made, { ...ANSWERS, interruptCriticalCapacity: answer });
+    assert.strictEqual(first.code, 0);
+    assert.ok(first.asked.includes("interruptCriticalCapacity"));
+    assert.strictEqual(valuesOf(made).gateConfig.interruptCriticalCapacity, answer === "yes");
+    const again = await guide(t, made, {});
+    assert.strictEqual(again.code, 0);
+    assert.ok(!again.asked.includes("interruptCriticalCapacity"));
+    assert.strictEqual(valuesOf(made).gateConfig.interruptCriticalCapacity, answer === "yes");
+  }
+});
+
+test("the detected time zone is shown, Enter accepts it, and another IANA name is checked", async (t) => {
+  const zoneOf = (made) => [envOf(path.join(made.agentDir, ".env")).MONGODBOT_TIME_ZONE, valuesOf(made).gateConfig.timeZone];
+  const enter = scratch(t);
+  const accepted = await guide(t, enter, { ...ANSWERS, timeZone: "" });
+  assert.strictEqual(accepted.code, 0, accepted.said);
+  assert.ok(accepted.asked.includes("timeZone"));
+  assert.match(accepted.prompts.timeZone, /Enter for Asia\/Jerusalem/);
+  assert.deepStrictEqual(zoneOf(enter), ["Asia/Jerusalem", "Asia/Jerusalem"]);
+  const again = await guide(t, enter, {});
+  assert.ok(!again.asked.includes("timeZone"));
+  setAnswers(enter.runnerDir, ["timeZone=Europe/Berlin"]);
+  const changed = await guide(t, enter, {});
+  assert.strictEqual(changed.code, 0, changed.said);
+  assert.deepStrictEqual(zoneOf(enter), ["Europe/Berlin", "Europe/Berlin"]);
+  assert.match(changed.said, /07:00 \(Europe\/Berlin\)/);
+  assert.throws(() => setAnswers(enter.runnerDir, ["timeZone=Mars/Base"]), /IANA/);
+  const typed = scratch(t);
+  const tries = ["Nowhere/Land", "america/new_york"];
+  const other = await guide(t, typed, { ...ANSWERS, get timeZone() { return tries.shift(); } });
+  assert.strictEqual(other.code, 0, other.said);
+  assert.match(other.said, /not a time zone/);
+  assert.deepStrictEqual(zoneOf(typed), ["America/New_York", "America/New_York"]);
+});
+
+test("the last lines give the command that shows the private chat link, and not the link", async (t) => {
+  for (const platform of ["linux", "darwin"]) {
+    const made = scratch(t);
+    mkdirSync(made.runnerDir, { recursive: true });
+    writeFileSync(path.join(made.runnerDir, "chat-url"), "http://127.0.0.1:8791/#token=SECRETTOKEN\n");
+    const { said } = await guide(t, made, ANSWERS, { platform });
+    assert.ok(said.includes('cat "' + path.join(made.runnerDir, "chat-url") + '"'), said);
+    assert.doesNotMatch(said, /SECRETTOKEN/);
+  }
+});
+
+test("fix cards are asked only with full control, Enter means no, and the answer can be changed", async (t) => {
+  const cards = (made) => valuesOf(made).gateConfig.prepareFixCards;
+  const listedFor = (made) => guideStatus({ repo: made.repo, runnerDir: made.runnerDir }).find((q) => q.id === "fixCards");
+  const readOnly = scratch(t);
+  const none = await guide(t, readOnly);
+  assert.ok(!none.asked.includes("fixCards"));
+  assert.strictEqual(cards(readOnly), undefined);
+  assert.strictEqual(listedFor(readOnly), undefined);
+  for (const [answer, wanted] of [["", false], ["no", false], ["yes", true]]) {
+    const made = scratch(t);
+    const done = await guide(t, made, { ...FULL, fixCards: answer });
+    assert.strictEqual(done.code, 0, done.said);
+    assert.match(done.prompts.fixCards, /prepare fix cards.*Approve.*model run.*\(yes\/no/s);
+    assert.strictEqual(cards(made), wanted);
+    assert.strictEqual(listedFor(made).answered, true);
+    const again = await guide(t, made, {});
+    assert.ok(!again.asked.includes("fixCards"));
+    assert.strictEqual(cards(made), wanted);
+    setAnswers(made.runnerDir, ["fixCards=" + (wanted ? "no" : "yes")]);
+    await guide(t, made, {});
+    assert.strictEqual(cards(made), !wanted);
+  }
+});
+
+test("an existing full install has no fix cards until its owner answers", async (t) => {
+  const made = scratch(t);
+  await guide(t, made, FULL);
+  const values = valuesOf(made);
+  delete values.gateConfig.prepareFixCards;
+  writeFileSync(path.join(made.runnerDir, "values.json"), JSON.stringify(values));
+  writeFileSync(path.join(made.runnerDir, "onboard-answers.json"), JSON.stringify({ changes: "full", paid: "no", updates: "yes" }));
+  assert.strictEqual(guideStatus({ repo: made.repo, runnerDir: made.runnerDir }).find((q) => q.id === "fixCards").answered, false);
+  const next = await guide(t, made, {});
+  assert.strictEqual(next.code, 0, next.said);
+  assert.deepStrictEqual(next.asked, ["fixCards"]);
+  assert.strictEqual(valuesOf(made).gateConfig.prepareFixCards, false);
+});
+
+const queue = (answers, id, values) => Object.defineProperty({ ...answers }, id, { get: () => values.shift() ?? "", enumerable: true });
+const agentOf = (made) => envOf(path.join(made.agentDir, ".env"));
+const runnerSecrets = (made) => envOf(path.join(made.runnerDir, "secrets.env"));
+const refusedKeys = (...bad) => async ({ apiKey }) => (bad.includes(apiKey) ? { state: "refused", status: 401, reason: "invalid x-api-key" } : { state: "ok" });
+
+test("a model key the provider refuses is asked again, and the new one reaches every copy", async (t) => {
+  const made = scratch(t);
+  await guide(t, made, { ...ANSWERS, modelKey: "sk-ant-typo" });
+  assert.strictEqual(runnerSecrets(made).ANTHROPIC_API_KEY, "sk-ant-typo");
+  const next = await guide(t, made, { newModelKey: "sk-ant-right" }, { checkKey: refusedKeys("sk-ant-typo") });
+  assert.strictEqual(next.code, 0, next.said);
+  assert.deepStrictEqual([agentOf(made).ANTHROPIC_API_KEY, runnerSecrets(made).ANTHROPIC_API_KEY], ["sk-ant-right", "sk-ant-right"]);
+  assert.match(next.said, /refused a test call \(HTTP 401: invalid x-api-key\)/);
+  assert.doesNotMatch(next.said, /sk-ant-/);
+});
+
+test("setup stops when the last new key is refused too, and starts nothing with it", async (t) => {
+  const made = scratch(t);
+  await guide(t, made, ANSWERS);
+  const next = await guide(t, made, { newModelKey: "sk-ant-wrong" }, { checkKey: async () => ({ state: "refused", status: 401, reason: "invalid x-api-key" }) });
+  assert.strictEqual(next.code, 1);
+  assert.match(next.said, /refused three new keys, so nothing was started/);
+  assert.ok(!next.ran.includes("pnpm run local:stack"), next.ran.join());
+});
+
+test("a key of the other provider replaces the refused one, and memory extraction follows", async (t) => {
+  const made = scratch(t);
+  const extraction = () => readFileSync(path.join(made.repo, "project-config.yaml"), "utf8");
+  await guide(t, made, { ...ANSWERS, modelKey: "AIza-typo" });
+  assert.match(extraction(), /provider: gemini/);
+  const next = await guide(t, made, { newModelKey: "sk-ant-right" }, { checkKey: refusedKeys("AIza-typo") });
+  assert.strictEqual(next.code, 0, next.said);
+  assert.deepStrictEqual([agentOf(made).ANTHROPIC_API_KEY, agentOf(made).GEMINI_API_KEY], ["sk-ant-right", "none"]);
+  assert.deepStrictEqual([runnerSecrets(made).ANTHROPIC_API_KEY, runnerSecrets(made).GEMINI_API_KEY], ["sk-ant-right", "none"]);
+  assert.match(extraction(), /provider: anthropic\n    model: claude-haiku-5-5\n    api_key_secret: ANTHROPIC_API_KEY\n\n  background_extraction/);
+});
+
+test("a key corrected by hand in the agent's settings reaches the runner's copy", async (t) => {
+  const made = scratch(t);
+  await guide(t, made);
+  upsertEnv(path.join(made.agentDir, ".env"), null, { ANTHROPIC_API_KEY: "sk-ant-edited" }, { replace: true });
+  await guide(t, made, {});
+  assert.strictEqual(runnerSecrets(made).ANTHROPIC_API_KEY, "sk-ant-edited");
+});
+
+const atlasHas = ({ projects = [{ id: GROUP, name: "Shop" }], clusters = [{ name: "watched" }, { name: "analytics" }] } = {}) => (line) => {
+  if (line.startsWith("atlas projects list")) return { status: 0, stdout: JSON.stringify({ results: projects }) };
+  if (line.startsWith("atlas clusters list")) return { status: 0, stdout: JSON.stringify({ results: clusters }) };
+  if (line.startsWith("atlas clusters describe")) return { status: clusters.some((c) => line.includes(" " + c.name + " ")) ? 0 : 1 };
+  return undefined;
+};
+
+test("a cluster name Atlas does not have is caught with the names that exist", async (t) => {
+  const made = scratch(t);
+  const done = await guide(t, made, queue(ANSWERS, "clusterName", ["wached", "watched"]), { reply: atlasHas() });
+  assert.strictEqual(done.code, 0, done.said);
+  assert.match(done.said, /no cluster named wached.*watched, analytics/);
+  assert.deepStrictEqual([agentOf(made).MONGODBOT_CLUSTER_NAME, valuesOf(made).gateConfig.clusterName], ["watched", "watched"]);
+});
+
+test("a project id the Atlas CLI does not see is asked again, without another sign-in", async (t) => {
+  const made = scratch(t);
+  const wrong = "0".repeat(24);
+  const reply = (line) => (line.startsWith("atlas projects describe " + wrong) ? { status: 1, stderr: "not found" } : atlasHas()(line));
+  const done = await guide(t, made, queue(ANSWERS, "projectId", [wrong, GROUP]), { reply });
+  assert.strictEqual(done.code, 0, done.said);
+  assert.match(done.said, new RegExp("no project " + wrong + ".*Shop \\(" + GROUP + "\\)"));
+  assert.ok(!done.ran.some((line) => line.startsWith("atlas auth login")));
+  assert.deepStrictEqual([agentOf(made).MONGODBOT_PROJECT_ID, valuesOf(made).gateConfig.groupId], [GROUP, GROUP]);
+});
+
+test("a changed cluster or database name is applied on the next run, and setup says how to change one", async (t) => {
+  const made = scratch(t);
+  const first = await guide(t, made);
+  assert.match(first.said, /cluster watched, database app.*--set databaseName=/s);
+  setAnswers(made.runnerDir, ["databaseName=sales", "clusterName=analytics"]);
+  const next = await guide(t, made, {});
+  assert.strictEqual(next.code, 0, next.said);
+  assert.deepStrictEqual([valuesOf(made).gateConfig.clusterName, valuesOf(made).gateConfig.databaseName], ["analytics", "sales"]);
+});
+
+const secretMustBe = (good) => async ({ clientSecret }) => (clientSecret === good ? { state: "ok" } : { state: "refused", cause: "secret", address: "" });
+
+test("a mistyped Atlas sign-in can be entered again, at once or on the next run", async (t) => {
+  const at = scratch(t);
+  const pasted = await guide(t, at, { ...ANSWERS, agentSecret: "typo", signInRetry: "paste", retryId: "mcp-client", retrySecret: "mcp-secret" }, { probeAgent: secretMustBe("mcp-secret") });
+  assert.strictEqual(pasted.code, 0, pasted.said);
+  assert.strictEqual(agentOf(at).ATLAS_MCP_CLIENT_SECRET, "mcp-secret");
+  assert.doesNotMatch(pasted.said, /typo|mcp-secret/);
+  const later = scratch(t);
+  const stopped = await guide(t, later, { ...ANSWERS, agentSecret: "typo" }, { probeAgent: secretMustBe("mcp-secret") });
+  assert.strictEqual(stopped.code, 1);
+  assert.match(stopped.said, /run `pnpm run onboard` again/);
+  const next = await guide(t, later, { updates: "yes", signInRetry: "paste", retryId: "mcp-client", retrySecret: "mcp-secret" }, { probeAgent: secretMustBe("mcp-secret") });
+  assert.strictEqual(next.code, 0, next.said);
+});
+
+test("a sign-in that does not work can be given a new secret by the Atlas CLI", async (t) => {
+  const made = scratch(t);
+  const configs = [{ mcpConfigName: "mongodbot-read", mcpConfigId: "m1", clientId: "mcp-client", roles: ["GROUP_DATA_ACCESS_READ_ONLY"] }];
+  const reply = (line) => {
+    if (line.includes("listGroupMcpConfigs")) return listed(configs);
+    if (line.includes("createGroupMcpSecret")) return { status: 0, stdout: JSON.stringify({ secret: "fresh-secret" }) };
+    return undefined;
+  };
+  const done = await guide(t, made, { ...ANSWERS, agentSecret: "typo", signInRetry: "new" }, { probeAgent: secretMustBe("fresh-secret"), reply });
+  assert.strictEqual(done.code, 0, done.said);
+  assert.strictEqual(agentOf(made).ATLAS_MCP_CLIENT_SECRET, "fresh-secret");
+  assert.doesNotMatch(done.said, /fresh-secret/);
+});
+
+test("an agent sign-in that can write is replaced without editing a file", async (t) => {
+  const made = scratch(t);
+  const reply = (line) => (line.includes("listGroupMcpConfigs") ? listed([{ clientId: "mcp-client", roles: ["GROUP_OWNER"] }, { clientId: "r-client", roles: ["GROUP_DATA_ACCESS_READ_ONLY"] }]) : undefined);
+  const done = await guide(t, made, { ...ANSWERS, signInRetry: "paste", retryId: "r-client", retrySecret: "r-secret" }, { reply });
+  assert.strictEqual(done.code, 0, done.said);
+  assert.strictEqual(agentOf(made).ATLAS_MCP_CLIENT_ID, "r-client");
+});
+
+test("lingering is turned on and verified, so the bot outlives the logout", async (t) => {
+  let on = false;
+  const reply = (line) => {
+    if (line.startsWith("loginctl --no-ask-password enable-linger")) on = true;
+    if (line.startsWith("loginctl show-user")) return { status: 0, stdout: on ? "Linger=yes\n" : "Linger=no\n" };
+    return undefined;
+  };
+  const { code, ran, said } = await guide(t, scratch(t), ANSWERS, { reply });
+  assert.strictEqual(code, 0, said);
+  const user = os.userInfo().username;
+  assert.ok(ran.includes("loginctl --no-ask-password enable-linger " + user), ran.join("\n"));
+  assert.match(said, /running and watching, also after you log out/);
+});
+
+test("when lingering cannot be turned on, setup gives the command and claims nothing past logout", async (t) => {
+  const reply = (line) => (line.startsWith("loginctl show-user") ? { status: 0, stdout: "Linger=no\n" } : line.includes("enable-linger") ? { status: 1, stderr: "Access denied" } : undefined);
+  const verify = async () => [{ id: "linger", ok: false, detail: "lingering is off", fix: "sudo loginctl enable-linger" }];
+  const { code, said } = await guide(t, scratch(t), ANSWERS, { reply, verify });
+  assert.strictEqual(code, 0, said);
+  assert.match(said, /only while you stay logged in[^\n]*sudo loginctl enable-linger /);
+  assert.doesNotMatch(said, /also after you log out|not right yet|to put right/);
+});
+
+test("where setup does not start the runner, it says that closing the terminal stops it", async (t) => {
+  const { said } = await guide(t, scratch(t), ANSWERS, { platform: "darwin" });
+  assert.match(said, /closing that terminal stops MongoDBot/);
+});
+
+test("with full control it says the two removals need a sign-in that setup does not make", async (t) => {
+  assert.match((await guide(t, scratch(t), FULL)).said, /removals need one more Atlas sign-in.*docs\/owner-acts\.md/);
+  assert.doesNotMatch((await guide(t, scratch(t))).said, /removals/);
+});
+
+test("a corrected key reaches the runner even when setup then stops, and extraction follows on the next run", async (t) => {
+  const made = scratch(t);
+  await guide(t, made, { ...ANSWERS, modelKey: "AIza-typo" });
+  const stopped = await guide(t, made, { newModelKey: "sk-ant-right" }, { checkKey: refusedKeys("AIza-typo"), readAlerts: async () => ({ ok: false, detail: "down" }) });
+  assert.strictEqual(stopped.code, 1);
+  assert.deepStrictEqual([runnerSecrets(made).ANTHROPIC_API_KEY, runnerSecrets(made).GEMINI_API_KEY], ["sk-ant-right", "none"]);
+  const next = await guide(t, made, {});
+  assert.strictEqual(next.code, 0, next.said);
+  assert.match(readFileSync(path.join(made.repo, "project-config.yaml"), "utf8"), /provider: anthropic/);
+});
+
+test("an id or name the signed-in CLI account cannot see is kept when typed a second time", async (t) => {
+  const made = scratch(t);
+  const reply = atlasHas({ projects: [{ id: "1".repeat(24), name: "Other" }], clusters: [{ name: "other" }] });
+  const done = await guide(t, made, ANSWERS, { reply });
+  assert.strictEqual(done.code, 0, done.said);
+  assert.match(done.said, /type it again to keep it/);
+  assert.deepStrictEqual([agentOf(made).MONGODBOT_PROJECT_ID, agentOf(made).MONGODBOT_CLUSTER_NAME], [GROUP, "watched"]);
 });

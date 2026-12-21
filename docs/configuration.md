@@ -25,7 +25,7 @@ Read by the agent's stack. Start from [`env.sample`](../agents/mongodbot/env.sam
 
 ### The two model keys
 
-One model key is enough. Set `ANTHROPIC_API_KEY` in `agents/mongodbot/.env` and leave `GEMINI_API_KEY=none`, or the other way round. With only a Gemini key the agent answers through `google/gemini-4-hydrogen`, the proposal check asks Gemini alone, and memory extraction needs the three values under [Memory extraction on Gemini](#memory-extraction-on-gemini) in `project-config.yaml`. Naming a model of a provider whose key you do not have fails when the agent builds, with the name of the missing key, instead of at the first answer. Only the `.env` file names the keys for the agent (`none` means not set, because `agentengine dev up` refuses an empty listed secret); the proposal check reads its keys from the runner's `secrets.env`, which is a separate file and needs the same key there.
+One model key is enough. Set `ANTHROPIC_API_KEY` in `agents/mongodbot/.env` and leave `GEMINI_API_KEY=none`, or the other way round. With only a Gemini key the agent answers through `google/gemini-4-hydrogen`, the proposal check asks Gemini alone, and memory extraction needs the three values under [Memory extraction on Gemini](#memory-extraction-on-gemini) in `project-config.yaml`. Naming a model of a provider whose key you do not have fails when the agent builds, with the name of the missing key, instead of at the first answer. Only the `.env` file names the keys for the agent (`none` means not set, because `agentengine dev up` refuses an empty listed secret); the proposal check reads its keys from the runner's `secrets.env`, which is a separate file and needs the same key there: `pnpm run onboard` copies the agent's keys over it at each run.
 
 ## `secrets.env`
 
@@ -68,6 +68,8 @@ Holds no secrets. Start from [`values.example.json`](../packages/mongodbot-local
 | `_writes` | optional: `false` switches every change off, whatever write credentials are set; `pnpm run onboard` writes it from your answer |
 | `_scratchDatabases` | optional: the databases besides the watched one that a write may name (default `mongodbot_scratch`) |
 | `gateConfig.timeZone` | an IANA zone name such as `UTC` or `Europe/Berlin`. The local runner accepts any. In the cloud the Functions accept only `UTC`, `Asia/Jerusalem`, or `utcOffsetMinutes`, a fixed offset that you change when your clocks change |
+| `gateConfig.interruptCriticalCapacity` | Off unless explicitly set to `true`. Guided setup asks once. During quiet hours, a fresh sweep with three consecutive critical five-minute readings on one node sends one short notice each time disk or connection usage becomes critical. Other findings wait until morning. Turn it off with `false` and restart the runner. |
+| `gateConfig.prepareFixCards` | optional, off unless `true`: once a day MongoDBot may prepare fix cards for suggested indexes. Nothing runs until you press Approve; it costs up to one extra model run a day. Guided setup asks with full control |
 | `gateConfig.quietHours` | optional, for example `{ "start": "22:00", "end": "07:00" }` |
 | `gateConfig.dailyBudget` | optional: the daily cap on diagnoses you did not ask for (default 24) |
 | `gateConfig.agentUserId` | optional: the user id your memories and saved preferences are kept under (default `owner`) |
@@ -156,17 +158,20 @@ pnpm run local:confirm-telegram
 
 With `MONGODBOT_LOCAL_DIR` set, set it for this command too. What happened before you confirmed is never sent, and another chat id has to be confirmed again.
 
-**What leaves your computer, and to whom.** Telegram (`api.telegram.org`) receives your chat id, your bot's token and one of these fixed lines, and nothing else: no finding, reply, card, database or cluster name, address or link.
+**What leaves your computer, and to whom.** Telegram (`api.telegram.org`) receives your chat id, your bot's token and a fixed message about one of these events. It receives no finding, reply, card, database or cluster name, address or link.
 
 - a new scheduled message is on the chat page
-- a change is waiting for your Approve
+- a change awaits review on your private chat page
 - Atlas refuses the agent's credential
 - writes are off
+- sustained critical capacity needs attention, if you opted in during quiet hours
 - the stack is not running
 - the runner is stopped, hung or crashing
 - a new runner notice is on the chat page
 - the setup message
 
-Telegram therefore also sees when each of these happened. The bot only sends: MongoDBot reads nothing from Telegram for this, and nothing you write to the bot reaches it.
+For an urgent outage, check the host directly. For a pending change, use your usual private connection to open the chat page, select the pending card and verify the target and effect before deciding. Telegram cannot approve changes.
+
+Telegram also sees when each of these happened. The bot only sends: MongoDBot reads nothing from Telegram for this, and nothing you write to the bot reaches it.
 
 Each card and notice is told once, and each scheduled run at most once. A send that Telegram refuses is tried again, at most five times. One with an unknown outcome (no answer, a server error) is not sent again, and the chat page says so. Notices are not held back by quiet hours; scheduled messages that quiet hours hold on the chat page are told when they appear there. The token is read from `secrets.env` itself, not from a variable the environment already holds. It stays in that file and in the memory of the runner and the health check: the Functions, the containers and the agent get a stand-in.

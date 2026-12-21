@@ -8,13 +8,14 @@ import { fileURLToPath } from "node:url";
 import { loadConfig, LOCAL_DIR } from "./config.mjs";
 
 export const LINES = {
-  scheduled: "MongoDBot: a new scheduled message is on the chat page.",
-  approve: "MongoDBot: a change is waiting for your Approve on the chat page.",
-  refused: "MongoDBot: Atlas refuses the agent's credential. The chat page says what to do.",
-  writes_off: "MongoDBot: writes are off. The chat page says why.",
-  stack_down: "MongoDBot: its stack is not running. Look at the computer that runs it.",
-  runner_down: "MongoDBot: its runner is not working, so nothing is being checked. Look at the computer that runs it.",
-  notice: "MongoDBot: a new runner notice is on the chat page.",
+  capacity: "MongoDBot: Urgent. Check capacity in Atlas now.",
+  scheduled: "MongoDBot: read the latest scheduled message on your private chat page.",
+  approve: "MongoDBot: review the pending change on your private chat page. You cannot approve it here.",
+  refused: "MongoDBot: Atlas rejected the agent's credential. Open your private chat page for recovery steps.",
+  writes_off: "MongoDBot: writes are off. Check your private chat page for the reason.",
+  stack_down: "MongoDBot: Urgent. The stack is down. Check the host now.",
+  runner_down: "MongoDBot: Urgent. Monitoring has stopped. Check the runner on the host now.",
+  notice: "MongoDBot: read the latest runner notice on your private chat page.",
   setup: "MongoDBot: notices are set up for this chat. Nothing else is sent until you confirm them on the computer that runs MongoDBot, with `pnpm run local:confirm-telegram` in its checkout.",
 };
 
@@ -168,7 +169,7 @@ export function createTelegramNotify({ dir, chatId, token, fetch = globalThis.fe
     } else if (coll === "outbox" && change?.$set?.status === "sent" && value.matchedCount === 1) {
       // A notice about a run is named "notice:<what>:<work id>". Keyed by the run, so more rows about it add nothing.
       const run = made(id) || !id.startsWith("notice:") ? id : id.split(":").slice(2).join(":");
-      if (made(run)) add("scheduled", "run:" + run);
+      if (made(run)) add(run.startsWith("notice:critical_capacity:") ? "capacity" : "scheduled", "run:" + run);
     }
   }
 

@@ -35,7 +35,7 @@ import { createHash } from "node:crypto";
 import { MongoClient } from "mongodb";
 import { z } from "zod";
 
-import { resolveOwner, type Owner } from "./owner.js";
+import { localStamp, resolveOwner, type Owner } from "./owner.js";
 
 export const REMEMBER_PREFERENCE_TOOL = "remember_preference";
 export const SAVED_PREFERENCES_TOOL = "recall_preferences";
@@ -113,6 +113,8 @@ export const PREFERENCE_REMOVED = "removed: ";
 export const PREFERENCE_NOT_REMOVED = "not removed: ";
 /** How `remember_preference` starts its answer to a message that also numbers preferences to remove. */
 export const PREFERENCE_REPLACED = "replaced: ";
+/** How `remember_preference` starts its answer when it saved a preference on the subject of others, which it leaves as they are. */
+export const PREFERENCE_SIMILAR = "similar: ";
 /** The whole message that removes preferences, N being a preference's number. */
 export const FORGET_FORM = '"Forget: N" (in Hebrew "\u05e9\u05db\u05d7: N")';
 /** The ending with which a message that saves also removes; its Hebrew form is not offered until it is tried on a phone. */
@@ -192,6 +194,14 @@ const FORGET_COMMAND = new RegExp(String.raw`${FORGET_OPENING}\s*(${listOf(COMMA
 const COMMAND_PART = new RegExp(String.raw`([0-9]+)(?:\s*-\s*#?([0-9]+))?|(${WORD})`, "giu");
 const FORGET_START = new RegExp(FORGET_OPENING, "iu");
 const REPLACE_CLAUSE = new RegExp(String.raw`\(\s*(?:instead of|\u05d1\u05de\u05e7\u05d5\u05dd)\s*(${NUMBERS})\s*\)\s*(?:[.!]\s*)?$`, "iu");
+// The last day a preference is followed, in the owner's own zone.
+const UNTIL = /\(\s*(?:until|\u05e2\u05d3)\s+(\d{4}-\d{2}-\d{2})\s*\)/iu;
+const lastDayOf = (text: string): string | undefined => UNTIL.exec(text)?.[1];
+const isDay = (day: string): boolean => {
+  const at = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(day);
+};
+
 // An override or isolate can show the owner other digits than the message holds.
 const BIDI_CONTROLS = /[\u202a-\u202e\u2066-\u2069]/gu;
 const withoutBidiControls = (message: string): string => message.replace(BIDI_CONTROLS, "");
@@ -271,7 +281,16 @@ function shareASubject(asking: string, preference: string): boolean {
   return [...subjectsOf(preference)].some((form) => asked.has(form));
 }
 
+/** Whether two preferences are about one thing: they share two subject words, or half of the shorter one's. */
+function sameSubject(one: string, other: string): boolean {
+  const words = (text: string) => [...new Set(text.replace(SAVE_COMMAND, "").replace(UNTIL, "").normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].map((word) => [...subjectsOf(word)]).filter((forms) => forms.length > 0);
+  const [first, second] = [words(one), words(other)];
+  const shared = first.filter((forms) => second.some((others) => others.some((form) => forms.includes(form)))).length;
+  return shared >= 2 || (shared > 0 && shared * 2 >= Math.min(first.length, second.length));
+}
+
 interface Preference {
+  readonly savedAt?: Date;
   readonly _id: string;
   readonly text: string;
   readonly number?: number;
@@ -280,7 +299,7 @@ interface Preference {
 const preferencesIn = (rows: Record<string, unknown>[]): Preference[] =>
   rows.flatMap((row) =>
     typeof row["text"] === "string"
-      ? [{ _id: String(row["_id"]), text: row["text"], ...(typeof row["number"] === "number" ? { number: row["number"] } : {}) }]
+      ? [{ _id: String(row["_id"]), text: row["text"], ...(typeof row["number"] === "number" ? { number: row["number"] } : {}), ...(row["savedAt"] instanceof Date ? { savedAt: row["savedAt"] } : {}) }]
       : [],
   );
 
@@ -321,6 +340,8 @@ export function registerPreferenceTool(app: PreferenceToolHost, options: Prefere
   const now = options.now ?? Date.now;
   const currentUser = options.currentUser ?? (() => null);
   const keyFor = (text: string, userId: string) => `${labelFor(text)}:${userId}`;
+  const dayOf = (at: Date) => localStamp(at, owner)!.slice(0, 10);
+  const isOver = (text: string) => (lastDayOf(text) ?? "9999-12-31") < dayOf(new Date(now()));
   let database: PreferenceDatabase | undefined;
   let indexed: Promise<unknown> | undefined;
 
@@ -382,7 +403,7 @@ export function registerPreferenceTool(app: PreferenceToolHost, options: Prefere
     name: REMEMBER_PREFERENCE_TOOL,
     onUnknownOutcome: "rerun",
     description:
-      `Save ${owner.possessive} current chat message, whole and exactly as written, as one standing preference that later chat and scheduled runs follow. It takes no argument: MongoDBot takes the message, so you choose no words. Use only when that message itself states a standing preference. MongoDBot saves only a message that starts with ${PREFERENCE_FORM}; for any other it saves nothing and the reply names that form. A message over ${MAX_PREFERENCE_CHARACTERS} characters is refused. For a message that ends with ${REPLACE_ENDING} it then removes the preferences so numbered, and says which in a "${PREFERENCE_REPLACED}" line first. Answers "${PREFERENCE_SAVED}<the saved message>" or why nothing was saved.`,
+      `Save ${owner.possessive} current chat message, whole and exactly as written, as one standing preference that later chat and scheduled runs follow. It takes no argument: MongoDBot takes the message, so you choose no words. Use only when that message itself states a standing preference. MongoDBot saves only a message that starts with ${PREFERENCE_FORM}; for any other it saves nothing and the reply names that form. A message over ${MAX_PREFERENCE_CHARACTERS} characters is refused. For a message that ends with ${REPLACE_ENDING} it then removes the preferences so numbered, and says which in a "${PREFERENCE_REPLACED}" line first. (until YYYY-MM-DD) in the message sets its last day. A "${PREFERENCE_SIMILAR}" line first names saved preferences on the same subject, which stay. Answers "${PREFERENCE_SAVED}<the saved message>" or why nothing was saved.`,
     schema,
   })(async function remember_preference(): Promise<string> {
     const asked = ownerMessage.getStore();
@@ -394,13 +415,18 @@ export function registerPreferenceTool(app: PreferenceToolHost, options: Prefere
     if (text.length > MAX_PREFERENCE_CHARACTERS) {
       return `not saved: ${owner.possessive} message is over ${MAX_PREFERENCE_CHARACTERS} characters and a message is saved only whole. Ask ${owner.name} to send the preference as its own message of at most ${MAX_PREFERENCE_CHARACTERS} characters.`;
     }
+    const lastDay = lastDayOf(text);
+    if (lastDay !== undefined && (!isDay(lastDay) || isOver(text))) return `${PREFERENCE_NOT_SAVED}its last day, ${lastDay}, has passed or is not a date. Send it again with a later one, as (until YYYY-MM-DD).`;
     const userId = currentUser();
     if (!userId) return NOT_SAVED_NO_USER;
     // The work id lets a give-up notice name what the run had already saved.
     const workId = asked?.workId;
     const key = keyFor(text, userId);
+    let similar: { number: number; text: string }[] = [];
     try {
-      const known = (await numbered(userId)).some((preference) => preference._id === key);
+      const held = await numbered(userId);
+      const known = held.some((preference) => preference._id === key);
+      similar = held.flatMap((other) => (other._id !== key && other.number !== undefined && !isOver(other.text) && sameSubject(text, other.text) ? [{ number: other.number, text: other.text }] : [])).slice(0, MATCHES_SHOWN);
       await record().updateOne(
         { _id: key },
         {
@@ -415,7 +441,7 @@ export function registerPreferenceTool(app: PreferenceToolHost, options: Prefere
     }
     // Saved first: removing first and failing to save would leave the owner with neither.
     const clause = replaceClause(text);
-    if (clause === undefined) return `${PREFERENCE_SAVED}${text}`;
+    if (clause === undefined) return `${similar.length === 0 ? "" : `${PREFERENCE_SIMILAR}${JSON.stringify(similar)}\n`}${PREFERENCE_SAVED}${text}`;
     const outcome = clause.disguised ? { removed: [], notRemoved: DISGUISED } : await removeNumbered(REMEMBER_PREFERENCE_TOOL, userId, clause.numbers, key);
     return `${PREFERENCE_REPLACED}${JSON.stringify(outcome)}\n${PREFERENCE_SAVED}${text}`;
   });
@@ -442,9 +468,19 @@ export function registerPreferenceTool(app: PreferenceToolHost, options: Prefere
           ? await collection.countDocuments({ userId })
           : preferencesIn(await collection.find({ userId }, { sort: { savedAt: -1 }, limit: HELD }).toArray()).length;
       let room = LISTED_CHARACTERS;
-      const preferences = saved.filter(({ text }) => (room -= text.length) >= 0).map(({ number, text }) => (number === undefined ? text : `#${number}: ${text}`));
-      const leftOut = Math.max(total, saved.length) - preferences.length;
-      return JSON.stringify({ found: true, note: RECALLED, preferences, ...(leftOut === 0 ? {} : { leftOut }) });
+      const kept = saved.filter(({ text }) => (room -= text.length) >= 0);
+      const shown = ({ number, text }: Preference) => (number === undefined ? text : `#${number}: ${text}`);
+      const expired = kept.filter(({ text }) => isOver(text)).map(shown);
+      const savedOn = Object.fromEntries(kept.flatMap(({ number, savedAt }) => (number === undefined || savedAt === undefined ? [] : [[`#${number}`, dayOf(savedAt)]])));
+      const leftOut = Math.max(total, saved.length) - kept.length;
+      return JSON.stringify({
+        found: true,
+        note: RECALLED,
+        preferences: kept.filter(({ text }) => !isOver(text)).map(shown),
+        ...(Object.keys(savedOn).length === 0 ? {} : { savedOn }),
+        ...(expired.length === 0 ? {} : { expiredNote: "Their last day has passed: do not follow them. List them when asked, so they can be removed.", expired }),
+        ...(leftOut === 0 ? {} : { leftOut }),
+      });
     } catch (error) {
       logFailure(SAVED_PREFERENCES_TOOL, error);
       return RECORD_UNAVAILABLE;

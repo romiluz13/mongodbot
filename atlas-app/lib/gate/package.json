@@ -3,5 +3,6 @@
   "version": "1.0.0",
   "private": true,
   "main": "index.js",
-  "files": ["index.js", "gateCore.js", "adminReader.js", "wake.js", "findingsCore.js", "dropIndexDetector.js", "suggestedIndexDetector.js", "slowQueryDetector.js", "securityDetectors.js", "learnedPing.js", "healthDetectors.js", "dataSizeDetector.js", "advisorCore.js", "findingsTell.js", "briefCore.js", "blindSpots.js", "maintenanceLine.js", "eventsDetector.js", "sweepCore.js", "vitalsDetector.js", "gateShared.js", "zoneTime.js", "dailyJob.js", "insightDetectors.js", "namespaceDetector.js", "credentialDetector.js"]
+  "files": ["index.js", "gateCore.js", "adminReader.js", "wake.js", "findingsCore.js", "dropIndexDetector.js", "suggestedIndexDetector.js", "slowQueryDetector.js", "securityDetectors.js", "learnedPing.js", "healthDetectors.js", "dataSizeDetector.js", "advisorCore.js", "findingsTell.js", "fixCards.js",
+    "followUps.js", "briefCore.js", "blindSpots.js", "maintenanceLine.js", "eventsDetector.js", "sweepCore.js", "vitalsDetector.js", "gateShared.js", "zoneTime.js", "dailyJob.js", "insightDetectors.js", "namespaceDetector.js", "credentialDetector.js"]
 }

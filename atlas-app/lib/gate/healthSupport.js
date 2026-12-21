@@ -54,8 +54,8 @@ function flat(count, value) {
 
 // A reader that answers the vitals calls and the backup and database calls. env.snapshots, env.schedule, env.databases and env.dbSeries[name] are the answers,
 // env.failure[operation] makes one operation fail, and env.calls records every call.
-function healthReader(env) {
-  const reader = vitalsReader(env.vitals);
+function healthReader(env, clock) {
+  const reader = vitalsReader(env.vitals, clock);
   const calls = [];
   env.calls = calls;
   const failed = (operation) => (env.failure && env.failure[operation] ? clone(env.failure[operation]) : null);

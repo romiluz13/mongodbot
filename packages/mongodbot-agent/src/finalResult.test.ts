@@ -2084,3 +2084,53 @@ describe("a figure no read of the run shows", () => {
     expect(result.summary).toBe("Not shown by a read: Orders holds 900 documents.");
   });
 });
+
+it("a measured total must match its named field in a structured read", async () => {
+  const messages = [new HumanMessage("Count both"), await observed("mongodb__aggregate", "read", "success", '{"orders":42,"customers":7}')];
+  const label = (text: string) => validateResult(JSON.stringify(finding([claim({ text })])), evidenceFromMessages(messages)).claims[0]?.label;
+  expect(label("Orders total 42.")).toBe("MEASURED");
+  expect(label("Orders: 7. Customers: 42.")).toBe("INFERRED");
+  expect(label("Orders: 42. Customers: 7.")).toBe("MEASURED");
+  for (const statement of ["Orders have 42 MB.", "Orders: 42 percent.", "Orders holds 42 hours.", "Orders: 42 MiB.", "Payments: 42 MB.", "Payments: 42.", "Orders: 42 MB.", "Orders: 42 ms.", "Orders: 42%."]) {
+    expect(label(statement), statement).toBe("INFERRED");
+  }
+  expect(label("7 orders and 42 customers")).toBe("INFERRED");
+  expect(label("Orders have 7 documents.")).toBe("INFERRED");
+  expect(label("Orders total 7.")).toBe("INFERRED");
+  expect(label("Customers total 42.")).toBe("INFERRED");
+  expect(label("Orders total 42 and customers total 7.")).toBe("MEASURED");
+  expect(label("Orders total 42 and customers total 42.")).toBe("INFERRED");
+});
+
+it("ties counts to named aggregate rows and refuses unrelated totals, negation and changed units", async () => {
+  const rows = '[{"_id":"orders","count":42},{"_id":"customers","count":7}]';
+  const messages = [new HumanMessage("Count by collection"), await observed("mongodb__aggregate", "read", "success", rows)];
+  const label = (text: string) => validateResult(JSON.stringify(finding([claim({ text })])), evidenceFromMessages(messages)).claims[0]?.label;
+  expect(label("Orders total 42.")).toBe("MEASURED");
+  expect(label("Orders total 7.")).toBe("INFERRED");
+  expect(label("Payments total 42.")).toBe("INFERRED");
+  expect(label("Orders do not total 42.")).toBe("INFERRED");
+  expect(label("Orders total 42 MB.")).toBe("INFERRED");
+});
+
+it("keeps each index usage count with its own index, including ambiguous names across hosts", async () => {
+  const rows = '[{"name":"idx_sales","accesses":{"ops":812}},{"name":"idx_other","accesses":{"ops":0}},{"name":"idx_other","accesses":{"ops":812}}]';
+  const messages = [new HumanMessage("Check indexes"), await observed("mongodb__aggregate", "read", "success", rows)];
+  const label = (text: string) => validateResult(JSON.stringify(finding([claim({ text })])), evidenceFromMessages(messages)).claims[0]?.label;
+  expect(label("idx_sales has 812 uses.")).toBe("MEASURED");
+  expect(label("idx_sales recorded 812 accesses since restart.")).toBe("MEASURED");
+  expect(label("idx_sales has 0 uses.")).toBe("INFERRED");
+  expect(label("idx_other has 812 uses.")).toBe("INFERRED");
+  expect(label("idx_missing has 812 uses.")).toBe("INFERRED");
+});
+
+it("keeps a true total measured when the sentence denies something else or names the unit the read gave", async () => {
+  const label = async (shown: string, text: string) => {
+    const messages = [new HumanMessage("Count"), await observed("mongodb__aggregate", "read", "success", shown)];
+    return validateResult(JSON.stringify(finding([claim({ text })])), evidenceFromMessages(messages)).claims[0]?.label;
+  };
+  expect(await label('{"orders":42}', "orders has 42 documents and never stalled.")).toBe("MEASURED");
+  expect(await label('{"orders":42}', "orders never has 42 documents.")).toBe("INFERRED");
+  expect(await label('{"size":512,"units":"MB"}', "size: 512 MB.")).toBe("MEASURED");
+  expect(await label('{"size":512,"units":"MB"}', "size: 512 KB.")).toBe("INFERRED");
+});

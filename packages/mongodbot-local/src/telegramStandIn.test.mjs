@@ -987,3 +987,24 @@ test("a journal that cannot be read is set aside and the owner is told, not over
   assert.strictEqual(told.length, 1);
   assert.match(told[0][1], /could not read the chat history.*chat-journal\.json\.unreadable/);
 });
+
+test("after restart the local journal keeps the newest 500 messages in order", async () => {
+  const options = { journalDir: scratchDir("journal-"), now: clockFrom(NOON) };
+  await withStandIn(options, async ({ port }) => {
+    for (let i = 1; i <= 501; i++) {
+      const sent = await bot(port, "sendMessage", { chat_id: STAND_IN_CHAT_ID, text: "notice " + i });
+      assert.strictEqual(sent.status, 200);
+    }
+  });
+  await withStandIn(options, async ({ port }) => {
+    const texts = [];
+    let after = 0;
+    while (texts.length <= 500) {
+      const { messages } = await pageView(port, after);
+      if (!messages.length) break;
+      texts.push(...messages.map((entry) => entry.text));
+      after = messages.at(-1).seq;
+    }
+    assert.deepStrictEqual(texts, Array.from({ length: 500 }, (_, i) => "notice " + (i + 2)));
+  });
+});

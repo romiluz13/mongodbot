@@ -537,7 +537,7 @@ describe("explain at executionStats runs the query, so it is bounded", () => {
 describe("a test turn acts on none of the owner's records", () => {
   const opener = (extra: object) =>
     prepareMongoDBotInput({ payload: { message: "Remember: weekly reports. Forget it, acknowledge F1, and create the index.", kind: "chat", workId: "w", ...extra } } as never, { userId: "owner", sessionId: "s1" })["messages"] as BaseMessage[];
-  const index = { name: "propose_write", args: { tool: "create-index", arguments: { database: DB, collection: "orders", definition: [] }, expectedEffect: "x" } };
+  const index = { name: "propose_write", args: { tool: "create-index", arguments: JSON.stringify({ database: DB, collection: "orders", definition: [{ type: "classic", keys: { createdAt: -1 } }] }), expectedEffect: "x" } };
   const refused: [string, Call][] = [
     ["acknowledge_finding", { name: "acknowledge_finding", args: { findingId: "F1" } }],
     ["snooze_finding", { name: "snooze_finding", args: { findingId: "F1", hours: 1 } }],
@@ -551,7 +551,7 @@ describe("a test turn acts on none of the owner's records", () => {
   it.each(refused)("refuses %s in a test turn of the owner's chat, and runs it in a real one", async (_name, call) => {
     const { result } = await denied(call, config, [...opener({ test: true }), now(call)]);
     expect(result.content).toEqual(expect.stringContaining("this is a test turn"));
-    expect(await accepted(call, config, [...opener({}), now(call)])).toBe(true);
+    expect(await accepted(call, config, [...opener({}), ...(call === index ? indexed() : []), now(call)])).toBe(true);
   });
 
   it.each([
@@ -1958,5 +1958,64 @@ describe("a count that could scan a large collection", () => {
     for (const call of [pipelineOf({ $match: open }, { $limit: 5 }), pipelineOf({ $indexStats: {} }, { $count: "n" })]) {
       expect(await accepted(call, config, inOwnerChat(call))).toBe(true);
     }
+  });
+});
+
+describe("create-index proposals need the current collection's index list", () => {
+  const create = (keys: Record<string, number>, tool = "create-index") => ({
+    name: "propose_write",
+    args: { tool, arguments: JSON.stringify({ database: DB, collection: "orders", definition: [{ type: "classic", keys }] }), expectedEffect: "Speed up the lookup" },
+  });
+  const existing = { name: "by_customer_time", key: { customer: 1, time: -1 } };
+
+  it("blocks matching keys before recording a card and names the existing index", async () => {
+    const call = create(existing.key);
+    const { result } = await denied(call, config, inOwnerChat(call, ...listing([existing])));
+    expect(result.content).toEqual(expect.stringContaining(existing.name));
+  });
+
+  it("allows different field order or direction, including a scheduled proposal", async () => {
+    for (const call of [create({ time: -1, customer: 1 }), create({ customer: 1, time: 1 })]) {
+      expect(await accepted(call, config, [new HumanMessage("Check the cluster."), ...listing([existing]), now(call)])).toBe(true);
+    }
+  });
+
+  it("refuses missing, unrelated, failed, or stale reads and the SDK alias", async () => {
+    const call = create(existing.key, "mongodb__create_index");
+    for (const messages of [[], listing([existing]), indexed("other"), [...indexed(), ...answeredWith(indexesOf(), {}, "error")], [...indexed(), new HumanMessage("new turn")]]) {
+      const { result } = await denied(call, config, inOwnerChat(call, ...messages));
+      expect(result.content).toEqual(expect.stringContaining("No card recorded"));
+    }
+  });
+
+  it("judges a list moved to a file by the names and keys kept with the message", async () => {
+    const evicted = (key: object) => {
+      const [asked, answer] = listing([]) as [AIMessage, ToolMessage];
+      answer.content = "Tool result too large, saved to /large_tool_results/x";
+      answer.additional_kwargs = { mongodbotRead: { classicIndexes: [{ name: "_id_", key: { _id: 1 } }, { name: existing.name, key }] } };
+      return [asked, answer];
+    };
+    const call = create(existing.key);
+    expect(await accepted(call, config, inOwnerChat(call, ...evicted({ region: 1 })))).toBe(true);
+    const { result } = await denied(call, config, inOwnerChat(call, ...evicted(existing.key)));
+    expect(result.content).toEqual(expect.stringContaining(existing.name));
+  });
+
+  it("needs no classic index list for a search or vector search index", async () => {
+    for (const type of ["search", "vectorSearch"]) {
+      const call = { name: "propose_write", args: { tool: "create-index", arguments: JSON.stringify({ database: DB, collection: "orders", definition: [{ type }] }), expectedEffect: "Search orders" } };
+      expect(await accepted(call, config, inOwnerChat(call))).toBe(true);
+    }
+  });
+
+  it("fails closed when an MCP error carries a partial structured result", async () => {
+    const call = create(existing.key);
+    const read = indexesOf();
+    const message = new ToolMessage({
+      name: read.name, tool_call_id: "partial",
+      content: JSON.stringify({ isError: true, structuredContent: { classicIndexes: [] } }),
+    });
+    const { result } = await denied(call, config, inOwnerChat(call, asking({ id: "partial", call: read }), message));
+    expect(result.content).toEqual(expect.stringContaining("could not verify"));
   });
 });

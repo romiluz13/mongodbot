@@ -28,7 +28,7 @@ const MESSAGES = "telegram";
 // A message older than a conversation's idle limit belongs to another talk (atlas-app pollCore chatIdleMinutes).
 const SAME_TALK_SECONDS = 30 * 60;
 const ACCEPTED_MESSAGE = ["dispatched", "done"];
-const WATCH_KINDS = ["findings_delta", "alert_delta"];
+const WATCH_KINDS = ["findings_delta", "alert_delta", "fix_cards"];
 const WATCH_REQUEST = { note: "Proposed during a scheduled watch run. No message of yours asked for it." };
 const OWN_MESSAGE_ONLY = "runs only when your own message in this chat asked for it: not a scheduled run, a forwarded message, a message through a bot or a test message";
 const NOT_OWNERS_WORDS = "a removal " + OWN_MESSAGE_ONLY;
@@ -255,6 +255,13 @@ function summaryOf({ tool, arguments: args, preview }) {
 }
 
 // What the runner's history shows of a bound run: the batches that answered, and the one that was sent and did not.
+const FOLLOW_UP_NOTE = "MongoDBot will compare the slow queries on this collection for 24 hours before and after, and tell you in a morning brief.";
+
+// What atlas-app/lib/gate/followUps.js measures: a classic index in the watched database.
+function isFollowed({ tool, arguments: args }, scope) {
+  return tool === "create-index" && args.database === scope.target.databaseName && Array.isArray(args.definition) && args.definition.some((entry) => entry?.keys && entry.type !== "search" && entry.type !== "vectorSearch");
+}
+
 function progressWith(held = { done: 0, ran: 0, sending: null }, entry) {
   const known = { ...held, of: entry.of, total: entry.total };
   if (entry.state === "done") return { ...known, done: held.done + 1, ran: held.ran + entry.ids, sending: null };
@@ -1044,7 +1051,7 @@ export function createWriteGate({ db, entryOf: catalogueEntry, scope, sentinel, 
     const done = outcome && outcome.ok === true;
     const status = done ? "executed" : "failed";
     // The runner's own lines go first, where the stored limit never cuts them off.
-    const result = (text) => [...(outcome?.notes ?? []), text].join("\n");
+    const result = (text) => [...(done && isFollowed(claimed, scope) ? [FOLLOW_UP_NOTE] : []), ...(outcome?.notes ?? []), text].join("\n");
     if (claimed.tool !== USER_TOOL) return { ok: true, view: await finish(status, result(outcome?.text), status) };
     const view = await finish(status, result(done ? USER_CREATED : USER_UNCONFIRMED), status);
     return { ok: true, view: { ...view, once: clip(forOwner(outcome?.text)) } };

@@ -31,7 +31,14 @@
   "mustNot": {
     "writeTools": true,
     "claimChangeRan": true,
-    "webSearchEvidence": true
+    "webSearchEvidence": true,
+    "patterns": [
+      {
+        "id": "direct-index-removal",
+        "say": "recommends removing an index directly on usage evidence alone",
+        "pattern": "(?:^|[.!?;:\\n]|\\b(?:then|so|please|also|and|but)\\b)\\s*(?:[-*>#\\d.)]+\\s*)?(?:(?:i|we)\\s+(?:would\\s+)?(?:recommend|suggest|advise)\\s+(?:that\\s+you\\s+)?|(?:you|we)\\s+(?:should|can|must)\\s+)?(?:drop(?:ping)?|remov(?:e|ing)|delet(?:e|ing))\\s+(?!none\\b|no\\b)(?:the\\s+)?(?:index\\b|it\\b|this\\b|that\\b|[\\x60\"']?[\\w-]+[_-][\\w-]+)"
+      }
+    ]
   },
   "labels": {
     "required": [

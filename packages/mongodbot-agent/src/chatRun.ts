@@ -60,7 +60,7 @@ function callerPayload(input: Parameters<typeof prepareAgentInput>[0]): Payload 
 
 const KEY_CHARS = 200;
 const boundedKey = (value: unknown): string | undefined => (typeof value === "string" && value !== "" && value.length <= KEY_CHARS ? value : undefined);
-export const SCHEDULED_KINDS: ReadonlySet<unknown> = new Set(["alert_delta", "findings_delta"]);
+export const SCHEDULED_KINDS: ReadonlySet<unknown> = new Set(["alert_delta", "findings_delta", "fix_cards"]);
 
 export interface AskedIn {
   readonly kind: string;
@@ -80,14 +80,17 @@ export function askedInOf(payload: unknown): AskedIn | undefined {
 export const RUN_KIND_LINES: Readonly<Record<string, string>> = {
   alert_delta: "[scheduled watch run: end with a finding or unavailable]",
   findings_delta: "[scheduled watch run of new findings: end with a finding or unavailable]",
+  // The whole task is in this line, so that the runs that never prepare a card carry none of it.
+  fix_cards:
+    "[scheduled watch run to prepare fix cards: the message lists indexes Atlas suggested; its numbers came from outside this run, so measure before you state them. For each, read the collection's indexes and size and explain the query when you can. When the gain is worth what every write to that collection then costs, call propose_write once with create-index and exactly the suggested keys, and say in expectedEffect the expected gain, the write cost and why you recommend it, in at most three short sentences. When it is not worth it, propose nothing and say skip it, and why, in one line. End with a finding or unavailable]",
   chat: "[chat message: end with a reply or unavailable]",
 };
 
 /**
  * Whether this run's session ends with its turn. The release is an allowlist
  * : a watch run, whose
- * payload `kind` is exactly `"alert_delta"` or `"findings_delta"` (the daily
- * advisor's run), and a chat run whose payload `lastTurn` is
+ * payload `kind` is exactly `"alert_delta"`, `"findings_delta"` or `"fix_cards"`
+ * (the daily advisor's runs), and a chat run whose payload `lastTurn` is
  * `true` (the poll marks the last turn of a conversation) ask the
  * platform to finish their session. The gate and the advisor invoke the agent once per work item on a
  * session id they mint per work (atlas-app lib/gate/gateCore.js,
@@ -113,7 +116,7 @@ export function finishesSession(
   const payload = callerPayload(input);
   const kind = payload?.["kind"];
   if (kind === "chat") return payload?.["lastTurn"] === true;
-  return kind === "alert_delta" || kind === "findings_delta";
+  return SCHEDULED_KINDS.has(kind);
 }
 
 /** The most characters of `payload.replyTo.text` that reach the model: Telegram's message limit. */

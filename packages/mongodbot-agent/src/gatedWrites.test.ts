@@ -18,7 +18,7 @@
 // propose_write body and the tool policy chain) and scopeWrite; nothing here calls Atlas. The runner holds the same
 // argument rules (packages/mongodbot-local gatedScope.mjs, with a parity test) and alone holds the switches.
 
-import { HumanMessage, type ToolMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { describe, expect, it, vi } from "vitest";
 
 import { RUN_MARKER } from "./chatRun.js";
@@ -316,10 +316,10 @@ const config: MongoDBotConfig = {
   diagnostics: { logRuntimeLifecycle: false },
 };
 
-async function policy(args: unknown, messages: unknown[]) {
+async function policy(args: unknown, messages: unknown[], propose?: (input: unknown) => Promise<unknown>) {
   const options = buildMongoDBotAgentOptions({ config, tools: [] });
   const wraps = options.middleware.flatMap((item) => (item.wrapToolCall ? [item.wrapToolCall as (request: unknown, next: Handler) => Promise<unknown>] : []));
-  const reached = vi.fn(async () => ({ content: "ran", name: PROPOSE_WRITE_TOOL, tool_call_id: "c1" }));
+  const reached = vi.fn(async () => ({ content: propose ? JSON.stringify(await propose(args)) : "ran", name: PROPOSE_WRITE_TOOL, tool_call_id: "c1" }));
   const invoke = wraps.reduceRight<Handler>((next, wrap) => (request) => wrap(request, next), reached as unknown as Handler);
   const result = (await invoke({ toolCall: { id: "c1", name: PROPOSE_WRITE_TOOL, args }, state: { messages } })) as ToolMessage;
   return { result, reached: reached.mock.calls.length > 0 };
@@ -366,7 +366,14 @@ describe("only the owner's own chat message can propose what removes or moves da
   });
 
   it.each(["create-index", "drop-index"])("leaves %s to a watch run, for the runner to judge", async (tool) => {
-    expect((await policy({ tool, arguments: {}, expectedEffect: "x" }, watch)).reached).toBe(true);
+    const target = { database: DB, collection: "orders" };
+    const before = [
+      ...watch,
+      new AIMessage({ content: "", tool_calls: [{ name: "mongodb__collection_indexes", id: "i", args: target }] }),
+      new ToolMessage({ tool_call_id: "i", content: JSON.stringify({ structuredContent: { classicIndexes: [{ name: "_id_", key: { _id: 1 } }] } }) }),
+    ];
+    const args = { ...target, definition: [{ type: "classic", keys: { a: 1 } }] };
+    expect((await policy({ tool, arguments: JSON.stringify(args), expectedEffect: "x" }, before)).reached).toBe(true);
   });
 });
 
@@ -440,4 +447,24 @@ describe("the proposal answer names the switch and the cost", () => {
     expect(JSON.stringify(reply)).not.toContain("hunter2");
     expect(ctx.proposals).toEqual([]);
   });
+});
+
+it("stores only verifiably different ordered classic indexes through the proposal policy", async () => {
+  const ctx = register();
+  const target = { database: DB, collection: "orders" };
+  const before = [
+    ownerChat,
+    new AIMessage({ content: "", tool_calls: [{ name: "mongodb__collection_indexes", id: "list", args: target }] }),
+    new ToolMessage({ tool_call_id: "list", content: JSON.stringify({ structuredContent: { classicIndexes: [{ name: "customer_time", key: { customer: 1, time: -1 } }] } }) }),
+  ];
+  const create = (keys: unknown, messages: unknown[] = before) =>
+    policy({ tool: "create-index", arguments: JSON.stringify({ ...target, definition: [{ type: "classic", keys }] }), expectedEffect: "Support the lookup" }, messages, ctx.propose);
+  expect((await create({ customer: 1, time: -1 })).result.content).toContain("customer_time");
+  expect((await create({ time: -1 }, [ownerChat])).result.content).toContain("could not verify");
+  expect((await create({ "2": 1, "1": -1 })).result.content).toContain("numeric");
+  await create({});
+  expect(ctx.proposals).toHaveLength(0);
+  await create({ time: -1, customer: 1 });
+  await create({ customer: 1, time: 1 });
+  expect(ctx.proposals).toHaveLength(2);
 });

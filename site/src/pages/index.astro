@@ -2,6 +2,7 @@
 import display from "@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2?url";
 import Dial from "../components/Dial.astro";
 import Mark from "../components/Mark.astro";
+import WatchCycle from "../components/WatchCycle.astro";
 import { copy } from "../data/copy.mjs";
 import { repository } from "../data/repository.mjs";
 import { rows } from "../data/schedule.mjs";
@@ -12,7 +13,7 @@ import dawn from "../assets/dawn.jpg";
 import gate from "../assets/gate.jpg";
 import "../styles/global.css";
 
-const { art, hero, dial, pillars, says, day, approve, leaves, quickstart, status } = copy;
+const { art, hero, cycle, dial, pillars, improvements, says, day, approve, leaves, quickstart, status } = copy;
 const row = (id) => rows.find((r) => r.id === id);
 const file = (path) => `${repository}/blob/HEAD/${path}`;
 const command = (code) => (repository ? code.replace("<address of this repository>", repository) : code);
@@ -63,8 +64,8 @@ const fallback = {
           <img src={fallback.hero} width="2400" height="1350" alt={art.hero} fetchpriority="high" />
         </picture>
         <div class="hero-text wrap">
-          <div>
-            <h1 id="hero-h">{hero.awake.text}</h1>
+          <div class="hero-copy">
+            <h1 id="hero-h">{hero.awake.text.split(" ").map((word) => (word.includes("-") ? <><span class="whole">{word}</span>{" "}</> : word + " "))}</h1>
             <p class="lede">{hero.promise.text}</p>
             <p class="buttons">
               <a class="action" href="#quickstart">{hero.action}</a>
@@ -72,8 +73,24 @@ const fallback = {
             </p>
             <p class="small">{day.missed.text}</p>
           </div>
+          <aside class="hero-card" aria-label={hero.card.badge}>
+            <div class="hero-card-top">
+              <span class="hero-card-state"><span class="hero-pulse" aria-hidden="true"></span>{hero.card.state}</span>
+              <span class="hero-card-badge">{hero.card.badge}</span>
+            </div>
+            <p class="hero-card-tool">{hero.card.tool}</p>
+            <p class="hero-card-target">{hero.card.target}</p>
+            <pre class="hero-card-keys">{hero.card.keys}</pre>
+            <p class="hero-card-ev">{hero.card.evidence}</p>
+            <p class="hero-card-foot">
+              <span>{hero.card.note}</span>
+              <a href="#cycle">{hero.card.link}</a>
+            </p>
+          </aside>
         </div>
       </section>
+
+      <WatchCycle cycle={cycle} />
 
       <section class="wrap watch" aria-labelledby="watch-h">
         <div class="hero-about">
@@ -111,6 +128,23 @@ const fallback = {
           ))}
         </ul>
       </section>
+
+      {improvements.items.length > 0 && (
+        <section class="wrap improvements" id="improvements" aria-labelledby="improvements-h">
+          <div class="improvements-head">
+            <h2 id="improvements-h">{improvements.heading}</h2>
+            <p class="measure">{improvements.intro}</p>
+          </div>
+          <ul class="improvements-list">
+            {improvements.items.map((item) => (
+              <li>
+                <h3>{item.title}</h3>
+                <p>{item.summary.text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section class="wrap day" aria-labelledby="day-h">
         <h2 id="day-h">{day.heading}</h2>

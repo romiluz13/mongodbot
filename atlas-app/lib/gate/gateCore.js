@@ -79,6 +79,8 @@ function normalizeConfig(raw) {
     timeZone: config.utcOffsetMinutes === undefined ? config.timeZone || UTC : undefined,
     utcOffsetMinutes: config.utcOffsetMinutes,
     timeZoneLabel: config.timeZoneLabel,
+    interruptCriticalCapacity: config.interruptCriticalCapacity === true,
+    prepareFixCards: config.prepareFixCards === true,
     quietHours: config.quietHours || null,
   };
 }
@@ -490,10 +492,15 @@ async function runTick(deps) {
     });
   }
 
+  const clearances = {};
+  if (isQuiet(at, config) || pendingIds.length > 0) {
+    const count = pendingIds.filter((id) => !(id in open)).length;
+    clearances.overnightCleared = count ? { count, at: new Date(at) } : null;
+  }
   if (deps.runner) await deps.runner.keepAlertState({ baselineComplete: true, seen, pending: nextPending });
   await collections.gateState.updateOne(
     { _id: STATE_ID },
-    { $set: { baselineComplete: true, seen, pending: nextPending, unknown: null, readAt: new Date(at), open: openIds.map((id) => ({ id, type: [open[id].eventTypeName, open[id].metricName].filter(Boolean).join(" ") })) } },
+    { $set: Object.assign(clearances, { baselineComplete: true, seen, pending: nextPending, unknown: null, readAt: new Date(at), open: openIds.map((id) => ({ id, type: [open[id].eventTypeName, open[id].metricName].filter(Boolean).join(" ") })) }) },
     { upsert: true }
   );
   await recordBlindSpots(collections, "blind:gate", at, []);

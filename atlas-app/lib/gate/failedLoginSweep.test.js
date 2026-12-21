@@ -38,7 +38,7 @@ function harness(options) {
   };
   const startRunCalls = [];
   const logCalls = [];
-  const reader = Object.assign(vitalsReader(env.vitals), {
+  const reader = Object.assign(vitalsReader(env.vitals, clock), {
     async listEvents() {
       return { ok: true, body: { links: [], results: [], totalCount: 0 } };
     },

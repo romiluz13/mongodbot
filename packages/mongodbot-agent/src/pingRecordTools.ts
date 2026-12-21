@@ -47,7 +47,7 @@ const forgetSchema = z.object({
 });
 
 const RULE =
-  `A kind is a detector and finding type. Ignored, snoozed, acted on and acknowledged are counted per kind. Once ${LEARN_MIN} dismissals (ignored or snoozed) outnumber the responses (acted or acknowledged), the kind is quiet; once ${LEARN_MIN} responses outnumber the dismissals, it is valued. A quiet kind is shortened and listed after other findings of its severity, a valued kind before them, each line saying why. Severity always comes first, and a critical finding is never reordered, shortened or hidden.`;
+  `A kind is a detector and finding type. Resolutions within three days of a notice include historical recoveries. They never affect ranking or identify who acted. Once ${LEARN_MIN} dismissals (ignored or snoozed) outnumber acknowledgements, the kind is quiet; once ${LEARN_MIN} acknowledgements outnumber the dismissals, it is valued. A quiet kind is shortened and listed after other findings of its severity, a valued kind before them, each line saying why. Severity always comes first, and a critical finding is never reordered, shortened or hidden.`;
 
 function effectOf(record: Record<string, unknown>): string {
   const { stance, reason } = stanceOf(record);
@@ -82,7 +82,7 @@ export function registerPingRecordTools(app: FindingsToolHost, options: PingReco
     name: LIST_PING_RECORD_TOOL,
     onUnknownOutcome: "rerun",
     description:
-      `Show what MongoDBot has learned about when to ping ${owner.name}: for each finding kind, how often it was acknowledged, snoozed (and for how many days), acted on or ignored, and what that does to ranking. Read-only, and MongoDBot's own record, never the deployment. Use only when ${owner.name} asks in chat.`,
+      `Show what MongoDBot has learned about when to ping ${owner.name}: for each finding kind, how often it was acknowledged, snoozed (and for how many days), resolved soon after notice or ignored, and what that does to ranking. Read-only, and MongoDBot's own record, never the deployment. Use only when ${owner.name} asks in chat.`,
     schema: listSchema,
   })(guarded(async function list_ping_record(): Promise<string> {
     const config = configuration();
@@ -93,9 +93,9 @@ export function registerPingRecordTools(app: FindingsToolHost, options: PingReco
       acknowledged: counter(row, "acknowledged"),
       snoozed: counter(row, "snoozed"),
       snoozedDays: counter(row, "snoozedDays"),
-      acted: counter(row, "acted"),
+      resolved: counter(row, "resolved") + counter(row, "acted"),
       ignored: counter(row, "ignored"),
-      lastEvent: typeof row["lastEvent"] === "string" ? row["lastEvent"] : null,
+      lastEvent: row["lastEvent"] === "acted" ? "resolved" : typeof row["lastEvent"] === "string" ? row["lastEvent"] : null,
       lastAt: row["lastAt"] instanceof Date ? row["lastAt"].toISOString() : null,
       lastAtLocal: localStamp(row["lastAt"], owner),
       effect: effectOf(row),

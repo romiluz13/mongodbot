@@ -2,6 +2,7 @@
 // asks for one token, which the provider bills.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
@@ -9,6 +10,8 @@ import { parseEnv } from "node:util";
 import { backupText, checkModel, modelSettings } from "./modelCheck.mjs";
 import { cliEnv } from "./stack.mjs";
 import { probeMcp, refusalText } from "./refusal.mjs";
+import { PID_FILE_NAME, sameProcessRuns } from "./runnerDir.mjs";
+import { HEARTBEAT_FILE, heartbeatAge, readHeartbeat, READY_FILE, STALE_MS } from "./watchdog.mjs";
 
 const ATLAS = "https://cloud.mongodb.com";
 const NODE = [24, 22, 3];
@@ -27,6 +30,23 @@ const atLeast = (version, wanted) => {
   for (let i = 0; i < wanted.length; i++) if (parts[i] !== wanted[i]) return parts[i] > wanted[i];
   return true;
 };
+
+const readJson = (file) => {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) ?? {};
+  } catch {
+    return {};
+  }
+};
+
+// A running process is not enough: the runner marks itself ready once it has its agent, and beats while its schedule turns.
+function runnerState(runnerDir) {
+  const record = readJson(path.join(runnerDir, PID_FILE_NAME));
+  if (!sameProcessRuns(record)) return "the runner is not running, so nothing is being watched";
+  if (readJson(path.join(runnerDir, READY_FILE)).pid !== record.pid) return "the runner is up but not watching yet: it is still waiting for the agent";
+  if (!(heartbeatAge(readHeartbeat(path.join(runnerDir, HEARTBEAT_FILE))) <= STALE_MS)) return "the runner has stopped checking, so nothing is being watched";
+  return null;
+}
 
 export async function signalReader({ values, secrets, fetch: send = globalThis.fetch }) {
   const id = values.atlasSignalClientId;
@@ -48,16 +68,23 @@ export async function signalReader({ values, secrets, fetch: send = globalThis.f
   }
 }
 
-export async function runDoctor({ agentDir, runnerDir, node10, nodeVersion = process.versions.node, fetch: send = globalThis.fetch, run = (command, args) => spawnSync(command, args, { encoding: "utf8", timeout: 20000, env: cliEnv() }) }) {
+export async function runDoctor({ agentDir, runnerDir, node10, nodeVersion = process.versions.node, platform = process.platform, arch = process.arch, fetch: send = globalThis.fetch, run = (command, args) => spawnSync(command, args, { encoding: "utf8", timeout: 20000, env: cliEnv() }) }) {
   const checks = [];
   const add = (id, ok, detail, fix = "") => checks.push({ id, ok, detail, fix: ok ? "" : fix });
   const has = (command, args) => run(command, args).status === 0;
 
   add("node", atLeast(nodeVersion, NODE), "Node " + nodeVersion, "install Node " + NODE.join(".") + " or later (.nvmrc names the tested one)");
-  add("node10", String(run(node10, ["-v"]).stdout ?? "").trim() === "v10.18.1", "Node 10.18.1 for the scheduled checks", "mise install node@10.18.1, or set NODE10 to that binary");
+  add("node10", String(run(node10, ["-v"]).stdout ?? "").trim() === "v10.18.1", "Node 10.18.1 for the scheduled checks", "mise install node@10.18.1, or set NODE10 to that binary" + (platform === "darwin" && arch === "arm64" ? "; on Apple Silicon it needs Rosetta: softwareupdate --install-rosetta" : ""));
   add("containers", has("docker", ["info"]) || has("podman", ["info"]), "a running Docker or Podman", "install and start Docker, or Podman with podman-docker and podman-compose");
   add("agentengine", has("agentengine", ["version"]), "the Agent Engine CLI", "install it: https://www.mongodb.com/docs/agentengine/build/install-authenticate/");
   add("atlas-cli", has("atlas", ["--version"]), "the Atlas CLI", "install it: https://www.mongodb.com/docs/atlas/cli/current/");
+
+  const services = platform === "linux" && has("systemctl", ["--user", "show-environment"]);
+  if (services) {
+    const user = os.userInfo().username;
+    const lingers = String(run("loginctl", ["show-user", user, "--property=Linger"]).stdout ?? "").trim() === "Linger=yes";
+    add("linger", lingers, lingers ? "MongoDBot keeps running after you log out" : "lingering is off, so MongoDBot stops when you log out", "sudo loginctl enable-linger " + user);
+  }
 
   const agentFile = path.join(agentDir, ".env");
   const agentEnv = readEnv(agentFile);
@@ -80,6 +107,11 @@ export async function runDoctor({ agentDir, runnerDir, node10, nodeVersion = pro
   }
   add("runner-settings", Boolean(values), values ? "runner settings" : problem, "run `pnpm run onboard`, or edit " + valuesFile);
   const secrets = readEnv(path.join(runnerDir, "secrets.env")) ?? {};
+  if (values) {
+    const wrong = runnerState(runnerDir);
+    const unit = services && has("systemctl", ["--user", "cat", "mongodbot-runner"]);
+    add("running", !wrong, wrong ?? "the runner is running and watching", unit ? "systemctl --user restart mongodbot-runner; `journalctl --user -u mongodbot-runner` says why it stopped" : "run `pnpm run local:stack`, then `pnpm run local:start` and leave it open: closing that terminal stops MongoDBot");
+  }
 
   if (agentEnv?.ATLAS_MCP_CLIENT_ID && agentEnv.ATLAS_MCP_CLIENT_SECRET) {
     const found = await probeMcp({ clientId: agentEnv.ATLAS_MCP_CLIENT_ID, clientSecret: agentEnv.ATLAS_MCP_CLIENT_SECRET, fetch: send });

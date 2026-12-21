@@ -72,6 +72,7 @@ li.test .tag { color: var(--ink); }
 .progress { margin: 0 0 1rem; color: var(--slate); font-size: 0.85rem; white-space: pre-line; overflow-wrap: anywhere; }
 .progress-last { display: none; }
 .empty { color: var(--slate); padding: 2.5rem 0; text-align: center; }
+.asks { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; margin: 1.25rem 0; }
 /* The footer is the last to give way: the conversation and the lists shrink first (their factors are 1000 times the footer's 1), then the message box shrinks and scrolls, so Send and Stop stay whole and the page never outgrows its window. */
 footer { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); background: var(--surface); }
 footer .frame { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; padding-top: 0.7rem; padding-bottom: 0.8rem; }
@@ -234,7 +235,11 @@ main.folded .progress-last:not([hidden]) { display: block; overflow: hidden; tex
   <ol id="log" role="log" aria-live="polite" aria-label="Conversation"></ol>
   <p class="progress" id="progress" role="status" hidden></p>
   <p class="progress-last" id="progress-last" aria-hidden="true" hidden></p>
-  <p class="empty" id="empty">No messages yet. Ask MongoDBot about your cluster. History clears when the runner restarts.</p>
+  <div class="empty" id="empty">
+    <p>No messages yet. Ask MongoDBot about your cluster, or start with one of these.</p>
+    <div class="asks" id="asks"></div>
+    <p>This machine keeps up to 500 messages across runner restarts. Providers may retain separate copies. Never paste secrets.</p>
+  </div>
 </div></main>
 <footer><div class="frame">
   <div class="hint" id="hint">Enter sends. Shift+Enter adds a line.</div>
@@ -508,7 +513,8 @@ function showActivity(activity, quietWindow) {
   const quiet = el("quiet");
   const hours = quietWindow && quietWindow.quietHours;
   if (hours && hours.start && hours.end) {
-    quiet.textContent = "Unasked messages wait during quiet hours, " + hours.start + " to " + hours.end + " (" + zone.label + ").";
+    const exception = quietWindow.interruptCriticalCapacity === true ? " except sustained critical disk or connection usage" : "";
+    quiet.textContent = "New alerts and findings wait" + exception + ". Quiet hours run from " + hours.start + " to " + hours.end + " (" + zone.label + ").";
     quiet.hidden = false;
   } else {
     quiet.hidden = true;
@@ -630,6 +636,22 @@ el("form").addEventListener("submit", (event) => {
   send();
 });
 el("stop").addEventListener("click", () => stopRun());
+
+const FIRST_QUESTIONS = ["How is my cluster doing right now?", "Which slow query should I fix first, and why?", "What do you check, and what can you not read?"];
+for (const question of FIRST_QUESTIONS) {
+  const ask = document.createElement("button");
+  ask.type = "button";
+  ask.className = "secondary";
+  ask.textContent = question;
+  ask.addEventListener("click", () => {
+    const box = el("text");
+    if (box.value.trim() === "" || FIRST_QUESTIONS.includes(box.value)) box.value = question;
+    check();
+    fit();
+    box.focus();
+  });
+  el("asks").append(ask);
+}
 
 const cards = new Map();
 // The last read of every listed card.

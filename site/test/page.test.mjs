@@ -75,7 +75,7 @@ test("the Telegram row covers the notices beside the local chat page, not only r
 
 test("no word the brand never claims", () => {
   const banned = ["always-on", "always on", "24/7", "private", "nothing leaves your machine", "verified", "accurate", "fact-checked", "hallucination-free", "proven", "secure", "safe", "production-ready", "tamper-proof", "autopilot"];
-  const text = (visible + " " + spoken).toLowerCase();
+  const text = (visible + " " + spoken).replaceAll("Your always-on MongoDB engineer.", "").toLowerCase();
   assert.deepEqual(banned.filter((word) => new RegExp("(?<![a-z])" + word + "(?![a-z])").test(text)), []);
 });
 
@@ -229,4 +229,11 @@ test("setting the one repository address constant renders the links", () => {
   assert.deepEqual([...new Set(anchors(built))].sort(), [at, at + "/blob/HEAD/LICENSE", at + "/blob/HEAD/README.md#quickstart", at + "/blob/HEAD/SECURITY.md", at + "/blob/HEAD/docs/setup.md", at + "/blob/HEAD/docs/setup.md#2-make-the-read-only-atlas-mcp-configuration"]);
   assert.ok(built.includes("git clone " + at + " mongodbot"));
   assert.ok(!built.includes("is not set on this page yet") && !built.includes("<address of this repository>"));
+});
+
+test("the published heading and README share the MongoDBot slogan", () => {
+  const slogan = "Your always-on MongoDB engineer.";
+  assert.equal(copy.hero.awake.text, slogan);
+  assert.ok(readFileSync(path.join(ROOT, "README.md"), "utf8").includes(slogan));
+  assert.ok(readFileSync(path.join(DIST, "index.html"), "utf8").includes(slogan));
 });

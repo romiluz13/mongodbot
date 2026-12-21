@@ -42,6 +42,7 @@ import {
   afterLastHumanMessage,
   appearsIn,
   evidenceFromMessages,
+  namedFigures,
   textOf,
   untrustedBodyOf,
   type EvidenceView,
@@ -62,7 +63,7 @@ import { DEPLOYMENT_FACTS_TOOL } from "./factSheet.js";
 import { FINDINGS_TOOLS } from "./findingsTools.js";
 import { PING_RECORD_TOOLS } from "./pingRecord.js";
 import { localStamp, resolveOwner, type Owner } from "./owner.js";
-import { FORGET_FORM, PREFERENCE_FORM, namesRemoval } from "./preferenceTools.js";
+import { FORGET_FORM, PREFERENCE_FORM, REPLACE_ENDING, namesRemoval } from "./preferenceTools.js";
 
 /**
  * The work id of every result the agent sends. The model is never given the
@@ -513,6 +514,51 @@ function figuresNotCited(claimText: string, cited: readonly EvidenceRecord[], ev
   return figuresNotIn(claimText, cited.map((record) => shownText(record.id)).join("\n"), evidence.owner ?? resolveOwner());
 }
 
+function conflictingTotal(claimText: string, cited: readonly EvidenceRecord[], evidence: EvidenceView): boolean {
+  const shownText = evidence.shownText;
+  if (!shownText || !/\d/.test(claimText)) return false;
+  const text = withoutShownTimes(claimText, cited.map((record) => shownText(record.id)).join("\n"), evidence.owner ?? resolveOwner());
+  const fields = new Map<string, Set<number>>();
+  for (const record of cited) {
+    if (record.kind !== "observation") continue;
+    for (const [name, value] of namedFigures(shownText(record.id))) {
+      const values = fields.get(name) ?? new Set<number>();
+      values.add(value);
+      fields.set(name, values);
+    }
+  }
+  if (!fields.size) return false;
+  const readUnits = new Set(cited.flatMap((record) => [...shownText(record.id).matchAll(/"units"\s*:\s*"([kmgt]i?b)"/gi)].map((match) => match[1]!.toLowerCase())));
+  for (const match of text.matchAll(/\b([\w-]+)\s+(?:has|shows|recorded)\s+(\d[\d,]*)\s+(?:recorded )?(?:uses|accesses|reads)\b/gi)) {
+    const counts = fields.get("accesses.ops:" + match[1]!);
+    if (counts?.size !== 1 || !counts.has(Number(plainFigure(match[2]!)))) return true;
+  }
+  const conflicts = (name: string, figure: string) => {
+    const values = fields.get(name.toLowerCase());
+    return values !== undefined && (values.size !== 1 || !values.has(Number(plainFigure(figure))));
+  };
+  for (const match of text.matchAll(/\b([\w-]+)(?:\s+(totals?|count|has|have|holds?|contains?)(?:\s+is)?\s*[:=]?|\s*[:=])\s*(\d[\d,]*(?:\.\d+)?)/gi)) {
+    const name = match[1]!.toLowerCase();
+    if (conflicts(name, match[3]!)) return true;
+    const named = match[2] === undefined || /^(?:totals?|count)$/i.test(match[2]);
+    if (named && !fields.has(name)) return true;
+    if (name === "never" || name === "not") return true;
+    if (named || fields.has(name)) {
+      const end = match.index + match[0].length;
+      const unit = unitAfter(text, end);
+      const clause = text.slice(0, end).split(/[.;,]\s|\b(?:and|but)\b/i).at(-1)!;
+      const size = /^\s*([kmgt]i?b)\b/i.exec(text.slice(end))?.[1]?.toLowerCase();
+      if (/\b(?:not|never)\b/i.test(clause) || (size !== undefined && !readUnits.has(size))) return true;
+      if (size !== undefined) continue;
+      if (unit && !unit.split(" ").includes(name) && unit !== UNITS.get("documents")) return true;
+    }
+  }
+  for (const match of text.matchAll(/\b(\d[\d,]*(?:\.\d+)?)\s+([\w-]+)/gi)) {
+    if (conflicts(match[2]!, match[1]!)) return true;
+  }
+  return false;
+}
+
 function sourcesOf(cited: readonly EvidenceRecord[], claimText: string): MongoDBotClaimSource[] {
   return cited.map((record) => {
     const page = record.kind === "knowledge" || record.kind === "docs" ? pageFor(record, claimText) : undefined;
@@ -648,6 +694,7 @@ function withPreferenceChanges(result: MongoDBotResult, evidence: EvidenceView):
   const refusedSave = saved ? [] : (evidence.notSaved ?? []);
   const removed = changes.some(({ change }) => change === "removed");
   const refused = removed ? [] : (evidence.notRemoved ?? []);
+  const similar = changes.flatMap((change) => (change.change === "similar" ? [change] : []));
   const lines = [
     ...(evidence.saveFormMissing === true ? [`Nothing was saved as a preference. To save one, start the message with ${PREFERENCE_FORM}.\n`] : []),
     ...refusedSave.map((why) => `Nothing was saved: ${why}\n`),
@@ -656,6 +703,8 @@ function withPreferenceChanges(result: MongoDBotResult, evidence: EvidenceView):
     ...(!removed && refused.length === 0 && namesRemoval(evidence.ownerInput ?? "") ? [`Nothing was removed. To remove a saved preference, send ${FORGET_FORM}, alone in the message.\n`] : []),
     ...changes.flatMap((change) => (change.change === "saved" ? [`Saved preference: "${change.text}"\n`] : [])),
     ...changes.flatMap((change) => (change.change === "removed" ? [`Removed #${change.number}: ${change.text}\n`] : [])),
+    ...similar.map((change) => `Still saved on the same subject, #${change.number}: ${change.text}\n`),
+    ...(similar.length > 0 ? [`To replace one, send the new preference again ending with ${REPLACE_ENDING}, N being its number.\n`] : []),
     ...(evidence.preferencesLeftOut !== undefined && evidence.preferencesLeftOut > 0
       ? [`${evidence.preferencesLeftOut} older saved preference${evidence.preferencesLeftOut === 1 ? "" : "s"} ${evidence.preferencesLeftOut === 1 ? "was" : "were"} left out of the list.\n`]
       : []),
@@ -735,15 +784,17 @@ function checkedResult(
   const kind = result.kind;
   const kept = result.claims.flatMap((claim, index) => {
     const written = (parsedText?.["claims"] as { text?: unknown }[] | undefined)?.[index]?.text;
-    const passed = supported(claim, kind, evidence, written);
+    let passed = supported(claim, kind, evidence, written);
     if (passed === undefined) return [];
     const cited = claim.evidenceIds.flatMap((id) => evidence.find(id) ?? []);
+    const mismatch = passed.label === "MEASURED" && conflictingTotal(claim.text, cited, evidence);
+    if (mismatch) passed = { ...passed, label: "INFERRED" };
     const citesHelper = cited.some((record) => record.shown !== undefined);
     const relabelled = passed.label !== claim.label;
     const inReport = holderOf(evidence.helperReport ?? "");
     const unquoted = relabelled && claim.label === "DOCUMENTED" && quoteIn(claim.text, cited) === undefined;
     const reported = relabelled && !unquoted && !citesHelper && (evidence.helperReport ?? "") !== "" && figuresNotCited(claim.text, cited, evidence).some(({ written: figure, unit }) => inReport(figure, unit));
-    return [{ claim: passed, cut: cut.has(index), relabelledFrom: relabelled ? claim.label : undefined, citesHelper, reported, unquoted }];
+    return [{ claim: passed, mismatch, cut: cut.has(index), relabelledFrom: relabelled ? claim.label : undefined, citesHelper, reported, unquoted }];
   });
   const claims = kept.map((entry) => entry.claim);
   const removed = result.claims.length - claims.length;
@@ -757,10 +808,11 @@ function checkedResult(
   const shortened = kept.flatMap((entry, index) => (entry.cut ? [index + 1] : []));
   const numbersOf = (wanted: (entry: (typeof kept)[number]) => boolean) => kept.flatMap((entry, index) => (wanted(entry) ? [index + 1] : []));
   const unquoted = numbersOf((entry) => entry.unquoted);
-  const helperLines = numbersOf((entry) => entry.relabelledFrom !== undefined && entry.citesHelper && !entry.unquoted);
+  const mismatches = numbersOf((entry) => entry.mismatch);
+  const helperLines = numbersOf((entry) => !entry.mismatch && entry.relabelledFrom !== undefined && entry.citesHelper && !entry.unquoted);
   const reported = numbersOf((entry) => entry.reported);
   const workedOut = ["MEASURED", "DOCUMENTED"].flatMap((label) => {
-    const numbers = numbersOf((entry) => entry.relabelledFrom === label && !entry.citesHelper && !entry.reported && !entry.unquoted);
+    const numbers = numbersOf((entry) => entry.relabelledFrom === label && !entry.mismatch && !entry.citesHelper && !entry.reported && !entry.unquoted);
     return numbers.length === 0 ? [] : [workedOutFigureNote(numbers, label)];
   });
   const headline =
@@ -773,6 +825,7 @@ function checkedResult(
     ...(removed === 0 ? [] : [`${removed} claim${removed === 1 ? "" : "s"} removed: not supported by the evidence this run recorded`]),
     ...(shortened.length === 0 ? [] : [cutNote(shortened)]),
     ...(unquoted.length === 0 ? [] : [unquotedNote(unquoted)]),
+    ...(mismatches.length === 0 ? [] : [claimsNamed(mismatches) + " marked INFERRED because the cited fields do not confirm the stated totals"]),
     ...(helperLines.length === 0 ? [] : [unshownFigureNote(helperLines)]),
     ...(reported.length === 0 ? [] : [reportedFigureNote(reported)]),
     ...workedOut,

@@ -167,7 +167,7 @@ test("connections open at 80% of the tier's per-node maximum as warn and at 95% 
   const { result } = await read(onAllNodes({ CONNECTIONS: [2850], SYSTEM_MEMORY_USED: [2000000] }));
   const finding = byId(result)[CONNECTIONS];
   assert.strictEqual(finding.title, "shopcluster connections at 95% of the 3000 per-node maximum (M30)");
-  assert.deepStrictEqual(finding.evidence, { tier: "M30", maxConnections: 3000, connections: 2850, percent: 95 });
+  assert.deepStrictEqual(finding.evidence, { tier: "M30", maxConnections: 3000, connections: 2850, percent: 95, node: "shopcluster-shard-00-00.xy9z0.mongodb.net", average4hConnections: 2850 });
 });
 
 test("the busiest node drives connections, and the per-node maximum follows the tier's documented table", async () => {
@@ -193,7 +193,7 @@ test("disk opens at 80% as warn and at 90% as critical of DISK_PARTITION_SPACE_P
   }
   const { result } = await read(onAllNodes({ DISK_PARTITION_SPACE_PERCENT_USED: [91.4], SYSTEM_MEMORY_USED: [2000000] }));
   assert.strictEqual(byId(result)[DISK].title, "shopcluster disk 91% full");
-  assert.deepStrictEqual(byId(result)[DISK].evidence, { percent: 91.4 });
+  assert.deepStrictEqual(byId(result)[DISK].evidence, { percent: 91.4, node: "shopcluster-shard-00-00.xy9z0.mongodb.net", average4hPercent: 91.4 });
 });
 
 test("the thresholds, the per-node maximums and the tier RAM table come from configuration, with the documented values as defaults", async () => {
@@ -457,4 +457,71 @@ test("a full cache is reported as occupancy: eviction and slowdown were not meas
   const title = byId(result)["vitals:shopcluster:cache_fill"].title;
   assert.ok(!/are made to evict, which slows/.test(title), title);
   assert.match(title, /eviction and waits were not measured/);
+});
+
+test("three high samples on one node outweigh 45 calm samples, a spike stays quiet and gaps cannot clear a finding", async () => {
+  const { result } = await read({ values: {
+    [PRIMARY]: { DISK_PARTITION_SPACE_PERCENT_USED: Array(45).fill(60).concat(96, 96, 96), CONNECTIONS: [100, 100, 3000] },
+    [SECONDARY_B]: { DISK_PARTITION_SPACE_PERCENT_USED: [81, 81, 99], CONNECTIONS: Array(45).fill(100).concat(2900, 2900, 2900) },
+  } });
+  assert.strictEqual(byId(result)[DISK].severity, "critical");
+  assert.strictEqual(byId(result)[DISK].evidence.average4hPercent, 62.3);
+  assert.strictEqual(byId(result)[DISK].evidence.percent, 96);
+  assert.strictEqual(result.vitals.diskPercent, 99);
+  assert.match(result.facts[1], /99% full/);
+  assert.strictEqual(byId(result)[CONNECTIONS].evidence.connections, 2900);
+  assert.strictEqual(result.vitals.connections, 3000);
+  assert.strictEqual(byId(result)[CONNECTIONS].severity, "critical");
+  assert.strictEqual(byId(result)[CONNECTIONS].evidence.average4hConnections, 275);
+  const gap = await read({ values: { [PRIMARY]: { DISK_PARTITION_SPACE_PERCENT_USED: [96, null, 96, 96], CONNECTIONS: [100, 100, 3000] } } });
+  assert.ok(!byId(gap.result)[CONNECTIONS]);
+  assert.ok(!byId(gap.result)[DISK]);
+  assert.strictEqual(vitalsDetector.shouldResolve(config(), gap.result)({ _id: DISK }, NOW), false);
+});
+
+test("an old response cannot make stale capacity readings current by reporting an old end time", async () => {
+  const env = vitalsEnv(onAllNodes({ DISK_PARTITION_SPACE_PERCENT_USED: [96] }));
+  env.processes.results.forEach((p) => { p.lastPing = new Date(NOW + 3600000).toISOString(); });
+  const result = await vitalsDetector.read({ reader: vitalsReader(env) }, config(), {}, NOW + 3600000);
+  assert.ok(!byId(result)[DISK]);
+  assert.strictEqual(vitalsDetector.shouldResolve(config(), result)({ _id: DISK }, NOW), false);
+});
+
+test("repeated timestamps cannot open or clear replication lag", async () => {
+  const reader = vitalsReader(vitalsEnv({ values: { [SECONDARY_A]: { OPLOG_REPLICATION_LAG_TIME: [3900, 3900, 3900] } } }));
+  const measure = reader.getProcessMeasurements;
+  reader.getProcessMeasurements = async (params) => {
+    const response = await measure(params);
+    if (params.processId === SECONDARY_A) {
+      const lag = response.body.measurements.find((m) => m.name === "OPLOG_REPLICATION_LAG_TIME");
+      lag.dataPoints[0].timestamp = lag.dataPoints[1].timestamp;
+    }
+    return response;
+  };
+  const result = await vitalsDetector.read({ reader }, config(), {}, NOW);
+  assert.strictEqual(byId(result)[LAG], undefined);
+  assert.strictEqual(vitalsDetector.shouldResolve(config(), result)({ _id: LAG }), false);
+});
+
+test("future-dated samples cannot open or clear a critical disk finding", async () => {
+  const env = vitalsEnv(onAllNodes({ DISK_PARTITION_SPACE_PERCENT_USED: [96] }));
+  const result = await vitalsDetector.read({ reader: vitalsReader(env, { t: NOW + 3600000 }) }, config(), {}, NOW);
+  assert.ok(!byId(result)[DISK]);
+  assert.strictEqual(vitalsDetector.shouldResolve(config(), result)({ _id: DISK }, NOW), false);
+});
+
+test("a clock a little behind Atlas, or points a second off the five-minute grid, never hides a full disk", async () => {
+  const cases = { "one second ahead": [600000, 300000, 0].map((ago) => NOW + 1000 - ago), "a second off the grid": [601000, 299000, 0].map((ago) => NOW - ago) };
+  for (const name of Object.keys(cases)) {
+    const inner = vitalsReader(vitalsEnv(onAllNodes({ DISK_PARTITION_SPACE_PERCENT_USED: [96] })));
+    const reader = Object.assign({}, inner, {
+      async getProcessDiskMeasurements(params) {
+        const answer = await inner.getProcessDiskMeasurements(params);
+        answer.body.measurements[0].dataPoints.forEach((point, i) => { point.timestamp = new Date(cases[name][i]).toISOString(); });
+        return answer;
+      },
+    });
+    const result = await vitalsDetector.read({ reader }, config(), {}, NOW);
+    assert.strictEqual((byId(result)[DISK] || {}).severity, "critical", name);
+  }
 });

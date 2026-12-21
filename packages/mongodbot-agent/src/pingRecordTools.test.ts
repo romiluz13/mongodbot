@@ -237,7 +237,7 @@ describe("list_ping_record", () => {
   it("lists each kind with its counts, when it last changed, and the effect on ranking", async () => {
     const record = fakeRecord([
       { _id: "slow_query", ignored: 3, snoozed: 1, snoozedDays: 7, acknowledged: 0, acted: 0, lastEvent: "ignored", lastAt: new Date(NOW - DAY), firstAt: new Date(NOW - 9 * DAY) },
-      { _id: "drop_index", acted: 3, lastEvent: "acted", lastAt: new Date(NOW - 2 * DAY), firstAt: new Date(NOW - 9 * DAY) },
+      { _id: "drop_index", acted: 2, resolved: 3, lastEvent: "resolved", lastAt: new Date(NOW - 2 * DAY), firstAt: new Date(NOW - 9 * DAY) },
       { _id: "events:HOST_DOWN", acted: 1, lastEvent: "acted", lastAt: new Date(NOW - 3 * DAY), firstAt: new Date(NOW - 9 * DAY) },
     ]);
     const { call } = setup([], record);
@@ -251,7 +251,7 @@ describe("list_ping_record", () => {
         acknowledged: 0,
         snoozed: 1,
         snoozedDays: 7,
-        acted: 0,
+        resolved: 0,
         ignored: 3,
         lastEvent: "ignored",
         lastAt: new Date(NOW - DAY).toISOString(),
@@ -263,21 +263,21 @@ describe("list_ping_record", () => {
         acknowledged: 0,
         snoozed: 0,
         snoozedDays: 0,
-        acted: 3,
+        resolved: 5,
         ignored: 0,
-        lastEvent: "acted",
+        lastEvent: "resolved",
         lastAt: new Date(NOW - 2 * DAY).toISOString(),
         lastAtLocal: "2026-11-25 11:00 Paris time",
-        effect: "valued: its lines are listed before other findings of the same severity (you usually act on this)",
+        effect: "none yet: fewer than 3 events, or no clear habit",
       },
       {
         kind: "events:HOST_DOWN",
         acknowledged: 0,
         snoozed: 0,
         snoozedDays: 0,
-        acted: 1,
+        resolved: 1,
         ignored: 0,
-        lastEvent: "acted",
+        lastEvent: "resolved",
         lastAt: new Date(NOW - 3 * DAY).toISOString(),
         lastAtLocal: "2026-11-24 11:00 Paris time",
         effect: "none yet: fewer than 3 events, or no clear habit",
@@ -397,13 +397,15 @@ describe("the stance rule", () => {
     [{ ignored: 3 }, "quiet"],
     [{ snoozed: 3 }, "quiet"],
     [{ ignored: 2, snoozed: 1 }, "quiet"],
-    [{ ignored: 3, acted: 3 }, "neutral"],
+    [{ ignored: 3, acknowledged: 3 }, "neutral"],
     [{ ignored: 3, acknowledged: 1, acted: 1 }, "quiet"],
     [{ acted: 2 }, "neutral"],
-    [{ acted: 3 }, "valued"],
-    [{ acknowledged: 2, acted: 1 }, "valued"],
+    [{ acted: 3 }, "neutral"],
+    [{ resolved: 3 }, "neutral"],
+    [{ acknowledged: 3 }, "valued"],
+    [{ acknowledged: 2, acted: 1 }, "neutral"],
     [{ acted: 3, ignored: 4 }, "quiet"],
-    [{ acted: 4, ignored: 3 }, "valued"],
+    [{ acted: 4, ignored: 3 }, "quiet"],
   ])("%j is %s", (counts, stance) => {
     expect(stanceOf(counts).stance).toBe(stance);
   });
@@ -412,7 +414,7 @@ describe("the stance rule", () => {
     expect(stanceOf({ ignored: 3 }).reason).toBe("you usually ignore this");
     expect(stanceOf({ snoozed: 3 }).reason).toBe("you usually snooze this");
     expect(stanceOf({ ignored: 1, snoozed: 2 }).reason).toBe("you usually snooze this");
-    expect(stanceOf({ acted: 3 }).reason).toBe("you usually act on this");
+    expect(stanceOf({ acknowledged: 3 }).reason).toBe("you usually acknowledge this");
   });
 });
 

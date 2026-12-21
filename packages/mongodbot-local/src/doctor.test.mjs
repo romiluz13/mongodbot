@@ -3,6 +3,8 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { report, runDoctor } from "./doctor.mjs";
+import { startTimeOf } from "./runnerDir.mjs";
+import { monotonicMs } from "./watchdog.mjs";
 import { scratchDir } from "./testSupport.mjs";
 
 const AGENT_ENV = "ATLAS_MCP_CLIENT_ID=agent-id\nATLAS_MCP_CLIENT_SECRET=agent-secret\nANTHROPIC_API_KEY=sk-ant-secret\nMONGODBOT_PROJECT_ID=64a1f3c2e8b94d0012c7a5e1\nMONGODBOT_CLUSTER_NAME=c\nMONGODBOT_DATABASE_NAME=d\n";
@@ -29,10 +31,17 @@ const answers = (over = {}) => async (url) => {
 };
 const run = (missing = []) => (command) => ({ status: missing.includes(command) ? 1 : 0, stdout: command === "node10" ? "v10.18.1\n" : "v26.15.0" });
 
-async function doctor(t, options = {}, { fetch = answers(), commands = run() } = {}) {
+async function doctor(t, options = {}, { fetch = answers(), commands = run(), platform = "darwin", arch = "x64", state = beating } = {}) {
   const made = install(options);
   t.after(() => rmSync(made.dir, { recursive: true, force: true }));
-  return runDoctor({ ...made, fetch, run: commands, nodeVersion: "26.15.0", node10: "node10" });
+  state(made.runnerDir);
+  return runDoctor({ ...made, fetch, run: commands, platform, arch, nodeVersion: "26.15.0", node10: "node10" });
+}
+// What a runner that is watching leaves in its directory.
+function beating(runnerDir, { ready = true, beat = 0 } = {}) {
+  writeFileSync(path.join(runnerDir, "runner.pid"), JSON.stringify({ pid: process.pid, startedAt: startTimeOf(process.pid) }));
+  if (ready) writeFileSync(path.join(runnerDir, "runner-ready"), JSON.stringify({ pid: process.pid, at: Date.now() }));
+  writeFileSync(path.join(runnerDir, "heartbeat"), new Date().toISOString() + " " + process.pid + " " + (monotonicMs() - beat) + "\n");
 }
 const failed = (checks) => checks.filter((check) => !check.ok).map((check) => check.id);
 
@@ -90,4 +99,40 @@ test("without a memory key the doctor says memory does not work, not that it is 
 test("a write credential that is the agent's own fails, and no write credential does not", async (t) => {
   const checks = await doctor(t, { secrets: "ATLAS_SIGNAL_CLIENT_SECRET=s\nATLAS_MCP_CLIENT_ID=same\nATLAS_MCP_WRITE_CLIENT_ID=same\nATLAS_MCP_WRITE_CLIENT_SECRET=w\n" });
   assert.deepStrictEqual(failed(checks), ["writes"]);
+});
+
+const systemd = (linger) => (command, args) => (command === "loginctl" ? { status: 0, stdout: "Linger=" + linger + "\n" } : run()(command, args));
+
+test("on Linux with systemd it reports whether the bot survives logout", async (t) => {
+  const off = await doctor(t, {}, { platform: "linux", commands: systemd("no") });
+  assert.deepStrictEqual(failed(off), ["linger"]);
+  assert.match(report(off), /stops when you log out\n\s+fix: sudo loginctl enable-linger /);
+  const on = await doctor(t, {}, { platform: "linux", commands: systemd("yes") });
+  assert.deepStrictEqual(failed(on), []);
+  assert.ok(on.some((check) => check.id === "linger"));
+  assert.ok(!(await doctor(t)).some((check) => check.id === "linger"));
+});
+
+test("it says when the runner is not running or not watching, and how to start it", async (t) => {
+  const down = () => {};
+  const waiting = (dir) => beating(dir, { ready: false });
+  const hung = (dir) => beating(dir, { beat: 10 * 60000 });
+  for (const [state, detail] of [[down, /runner is not running, so nothing is being watched/], [waiting, /not watching yet/], [hung, /stopped checking/]]) {
+    const checks = await doctor(t, {}, { state });
+    assert.deepStrictEqual(failed(checks), ["running"]);
+    assert.match(report(checks), detail);
+    assert.match(report(checks), /pnpm run local:start.*closing that terminal stops MongoDBot/);
+  }
+  const installed = await doctor(t, {}, { state: down, platform: "linux", commands: systemd("yes") });
+  assert.match(report(installed), /systemctl --user restart mongodbot-runner/);
+  const byHand = await doctor(t, {}, { state: down, platform: "linux", commands: (command, args) => (args[1] === "cat" ? { status: 1 } : systemd("yes")(command, args)) });
+  assert.match(report(byHand), /pnpm run local:start/);
+  assert.match(report(await doctor(t)), /ok    running: the runner is running and watching/);
+});
+
+test("on Apple Silicon a Node 10 that will not run names Rosetta", async (t) => {
+  const commands = (command) => (command === "node10" ? { status: 1, stdout: "" } : run()(command));
+  const arm = await doctor(t, {}, { commands, arch: "arm64" });
+  assert.match(report(arm), /softwareupdate --install-rosetta/);
+  assert.doesNotMatch(report(await doctor(t, {}, { commands, arch: "x64" })), /rosetta/i);
 });

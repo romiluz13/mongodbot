@@ -130,7 +130,7 @@ test("the wrapper exports an async function, reads the mongodbot database only a
   await w.fn();
   assert.deepStrictEqual(w.calls.services, ["mongodb-atlas"]);
   assert.deepStrictEqual(w.calls.db, ["mongodbot"]);
-  assert.deepStrictEqual(Array.from(new Set(w.calls.collectionNames)).sort(), ["advisorTicks", "findings", "gateState", "outbox", "pingRecord", "work"]);
+  assert.deepStrictEqual(Array.from(new Set(w.calls.collectionNames)).sort(), ["advisorTicks", "findings", "gateState", "local_requests", "outbox", "pingRecord", "work", "write_approvals"]);
   assert.strictEqual(w.calls.post[0].url, "https://cloud.mongodb.com/api/oauth/token");
   assert.strictEqual(
     w.calls.get[0].url,

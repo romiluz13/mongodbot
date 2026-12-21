@@ -84,8 +84,19 @@ function clusterFacts(body) {
   const regions = specs && isArray(specs.regionConfigs) ? specs.regionConfigs : [];
   const region = regions.filter((r) => r && r.electableSpecs && r.electableSpecs.instanceSize)[0];
   if (!region) return null;
+  let configuredNodes = 0;
+  body.replicationSpecs.forEach((spec) => {
+    if (!spec || !isArray(spec.regionConfigs)) return;
+    spec.regionConfigs.forEach((entry) => {
+      if (!entry) return;
+      [entry.electableSpecs, entry.readOnlySpecs, entry.analyticsSpecs].forEach((group) => {
+        if (group && typeof group.nodeCount === "number") configuredNodes += group.nodeCount;
+      });
+    });
+  });
   const compute = region.autoScaling && region.autoScaling.compute ? region.autoScaling.compute : {};
   return {
+    configuredNodes,
     tier: region.electableSpecs.instanceSize,
     provider: region.providerName,
     version: body.mongoDBVersion,
@@ -119,18 +130,21 @@ async function readProcesses(deps, config) {
 }
 
 // The numeric points of a series with their times, or none when the newest is older than the sustained window at the end of the answer.
-function freshPoints(dataPoints, end) {
+// The clocks of Atlas and of this check can differ a little, so a point up to one sample ahead counts; one further ahead makes the series unusable.
+function freshPoints(dataPoints, end, at) {
   const points = [];
   (isArray(dataPoints) ? dataPoints : []).forEach((point) => {
     if (point && typeof point.value === "number") points.push({ t: Date.parse(point.timestamp), value: point.value });
   });
-  return points.length > 0 && end - points[points.length - 1].t <= SUSTAINED_MINUTES * 60000 ? points : [];
+  return points.length > 0 && points.every((point) => point.t < at + POINT_MS) && end - points[points.length - 1].t <= SUSTAINED_MINUTES * 60000 ? points : [];
 }
+
+const nextSample = (gap) => gap > POINT_MS / 2 && gap < POINT_MS * 1.5;
 
 // The last three values, only when no 5-minute point is missing between them.
 function sustainedValues(points) {
   const last = points.slice(-SUSTAINED_POINTS);
-  const consecutive = last.length === SUSTAINED_POINTS && last.every((point, i) => i === 0 || point.t - last[i - 1].t < 2 * POINT_MS);
+  const consecutive = last.length === SUSTAINED_POINTS && last.every((point, i) => i === 0 || nextSample(point.t - last[i - 1].t));
   return consecutive ? last.map((point) => point.value) : [];
 }
 
@@ -150,9 +164,10 @@ async function readProcessAverages(deps, config, atlasHost, at) {
   if (!disk.ok) return failure(disk);
   const out = {};
   for (const body of [measured.body, disk.body]) {
-    const end = Date.parse(body.end) || at;
+    const reported = Date.parse(body.end);
+    const end = reported > at ? reported : at;
     for (const measurement of body.measurements || []) {
-      const points = freshPoints(measurement.dataPoints, end);
+      const points = freshPoints(measurement.dataPoints, end, at);
       out[measurement.name] = { value: average(points), units: measurement.units, recent: sustainedValues(points) };
     }
   }
@@ -196,6 +211,8 @@ function factsOf(averages) {
     cpu: averageOf(averages.SYSTEM_NORMALIZED_CPU_USER),
     disk: averageOf(averages.DISK_PARTITION_SPACE_PERCENT_USED),
     series: {
+      connections: recentOf(averages.CONNECTIONS),
+      disk: recentOf(averages.DISK_PARTITION_SPACE_PERCENT_USED),
       targetingScanned: recentOf(averages.QUERY_TARGETING_SCANNED_PER_RETURNED),
       targetingObjects: recentOf(averages.QUERY_TARGETING_SCANNED_OBJECTS_PER_RETURNED),
       lag: recentOf(averages.OPLOG_REPLICATION_LAG_TIME),
@@ -209,44 +226,46 @@ function recentOf(entry) {
   return entry && isArray(entry.recent) ? entry.recent : [];
 }
 
-function severityAt(percent, warnAt, criticalAt) {
-  return percent >= criticalAt ? "critical" : percent >= warnAt ? "warn" : null;
+function capacity(nodes, key, warn, critical) {
+  const { latest, bad } = seriesCheck(nodes, key, "high", critical);
+  const breach = bad || seriesCheck(nodes, key, "high", warn).bad;
+  if (!breach) return { value: latest, severity: null };
+  const node = nodes.find((item) => item.name === breach.node);
+  return { latest, value: breach.value, severity: bad ? "critical" : "warn", node: node.name, average: roundTo(node[key], 1) };
 }
 
 // Connections against the tier's documented per-node maximum; a tier with no documented maximum is skipped, not guessed.
 function checkConnections(config, cluster, nodes) {
   const max = config.tierMaxConnections[cluster.tier];
   if (max === undefined) return { skipped: { check: "connections", reason: "unknown_tier", tier: cluster.tier, provider: cluster.provider } };
-  const busiest = maxOf(nodes.map((node) => node.connections));
+  const { value: busiest, latest, severity, node, average } = capacity(nodes, "connections", max * config.connectionsWarnPercent / 100, max * config.connectionsCriticalPercent / 100);
   if (busiest === null) return { skipped: { check: "connections", reason: "no_data", tier: cluster.tier, provider: cluster.provider } };
   const percent = (busiest * 100) / max;
-  const severity = severityAt(percent, config.connectionsWarnPercent, config.connectionsCriticalPercent);
   if (severity === null) return { max, busiest, percent };
   return {
     max,
-    busiest,
-    percent,
+    busiest: latest,
+    percent: (latest * 100) / max,
     candidate: {
       fingerprint: "vitals:" + config.clusterName + ":connections",
       severity,
       title: config.clusterName + " connections at " + roundTo(percent, 0) + "% of the " + max + " per-node maximum (" + cluster.tier + ")",
-      evidence: { tier: cluster.tier, maxConnections: max, connections: roundTo(busiest, 1), percent: roundTo(percent, 1) },
+      evidence: { tier: cluster.tier, maxConnections: max, connections: roundTo(busiest, 1), percent: roundTo(percent, 1), node, average4hConnections: average },
     },
   };
 }
 
 function checkDisk(config, cluster, nodes) {
-  const fullest = maxOf(nodes.map((node) => node.disk));
+  const { value: fullest, latest, severity, node, average } = capacity(nodes, "disk", config.diskWarnPercent, config.diskCriticalPercent);
   if (fullest === null) return { skipped: { check: "disk", reason: "no_data", tier: cluster.tier, provider: cluster.provider } };
-  const severity = severityAt(fullest, config.diskWarnPercent, config.diskCriticalPercent);
   if (severity === null) return { percent: fullest };
   return {
-    percent: fullest,
+    percent: latest,
     candidate: {
       fingerprint: "vitals:" + config.clusterName + ":disk",
       severity,
       title: config.clusterName + " disk " + roundTo(fullest, 0) + "% full",
-      evidence: { percent: roundTo(fullest, 1) },
+      evidence: { percent: roundTo(fullest, 1), node, average4hPercent: average },
     },
   };
 }
@@ -412,8 +431,8 @@ async function read(deps, config, state, at) {
   const point = (key) => (node) => node.series[key].length > 0;
   [
     ["downscale_blocked", downscale, downscale.lowerTier === undefined ? [] : dataNodes, (node) => node.used !== null && node.cache !== null],
-    ["connections", connections, dataNodes, (node) => node.connections !== null],
-    ["disk", disk, dataNodes, (node) => node.disk !== null],
+    ["connections", connections, dataNodes, point("connections")],
+    ["disk", disk, dataNodes, point("disk")],
     ["targeting_objects", targetingObjects, dataNodes, point("targetingObjects")],
     ["targeting_scanned", targetingScanned, dataNodes, point("targetingScanned")],
     ["replication_lag", lag, secondaries, point("lag")],
@@ -421,9 +440,11 @@ async function read(deps, config, state, at) {
     ["cache_fill", cache, dataNodes, point("cacheFill")],
   ].forEach(([name, check, relevant, has]) => {
     const readCount = relevant.filter(has).length;
-    if (readCount < relevant.length && !check.candidate && !check.skipped) {
+    const expected = (name === "connections" || name === "disk") && cluster.configuredNodes > relevant.length ? cluster.configuredNodes : relevant.length;
+    if (readCount < expected && !check.skipped) {
+      if (check.candidate) check.candidate.partialCoverage = true;
       check.skipped = { check: name, reason: "partial_data", tier: cluster.tier, provider: cluster.provider };
-      check.coverage = " (" + readCount + " of " + relevant.length + " nodes read)";
+      check.coverage = " (" + readCount + " of " + expected + " nodes read)";
     }
     if (check.candidate) candidates.push(check.candidate);
     if (check.skipped) skipped.push(check.skipped);

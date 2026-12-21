@@ -6,7 +6,7 @@ Every step from a clone to a first answer. The short form is in the [README](../
 
 On your machine (the stack has been run on Linux x86_64 only):
 
-- macOS (Apple Silicon or Intel), Linux (arm64 or x86_64), or Windows through WSL
+- macOS (Apple Silicon, which needs [Rosetta](limits.md#platform-dates) for Node.js 10.18.1: `softwareupdate --install-rosetta`; or Intel), Linux (arm64 or x86_64), or Windows through WSL
 - Docker Desktop, or Docker Engine with Compose v2; on Linux or WSL, [Podman with `podman-docker` and `podman-compose`](https://www.mongodb.com/docs/agentengine/build/install-authenticate/) is the alternative
 - Python 3.11 or later, for the Agent Engine CLI
 - Node.js 24.22.3 or later (`.nvmrc` names 26.15.1) and pnpm 12.30.1, which `package.json` pins: a global pnpm [downloads and runs the pinned version](https://pnpm.io/settings/cli#pmonfail) by default, and without one, `npm install -g pnpm@12.30.1`
@@ -44,9 +44,19 @@ What it holds to:
 
 - It stops if Atlas records that the agent's sign-in can change data. Full control is not turned on unless Atlas confirms that sign-in is read-only, which needs the Atlas CLI signed in as a Project Owner. With no changes chosen and nothing to confirm it with, it asks you to check the role in Atlas and starts nothing without your yes.
 - With only a Gemini key it also points memory extraction in `project-config.yaml` at Gemini.
+- Each run sends the model's provider one test call of one token, which the provider bills, to find a key that does not work before anything starts.
 - It asks before adding this computer's address to each sign-in's access list, unless you agreed to it in the plan it showed you for the sign-ins it is creating.
 - One install per user account: run from a second clone, it says where the first one is and changes nothing.
 - It says MongoDBot is watching only after the runner is ready and the agent has answered one test message.
+- On Linux with systemd it turns on lingering (`loginctl enable-linger`) and checks it, so MongoDBot keeps running after you log out; if it cannot, it gives you the command. Elsewhere you start the runner yourself, and closing that terminal stops it.
+- It shows the time zone it detected: press Enter to keep it or type another IANA name. The 07:00 brief and quiet hours follow it.
+- With full control it asks whether MongoDBot may prepare fix cards for suggested indexes once a day (no unless you say yes). Nothing runs until you press Approve.
+- It does not ask for the [removal sign-in](owner-acts.md#create-the-removal-credential), which is optional.
+- It ends with the command that shows your private chat link, without printing the link.
+
+### Changing an answer
+
+Run `pnpm run onboard` again. It checks what is stored: a project id or cluster name the Atlas CLI does not have is asked again with the names it has (when the CLI is signed in; type the same value again to keep it), a model key the provider refuses can be replaced, and a sign-in Atlas does not accept can be given a new secret or typed again. For an answer that is valid but not what you meant, run `pnpm run onboard -- --set name=value` (`projectId`, `clusterName`, `databaseName`, `timeZone`, `changes`, `updates`, `fixCards`), then `pnpm run onboard`.
 
 It has not yet been run from a fresh machine against a real Atlas project. The rest of this page is the same setup by hand.
 

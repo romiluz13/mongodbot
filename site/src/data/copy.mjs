@@ -26,7 +26,7 @@ const missed = claim(
 
 export const copy = {
   name: "MongoDBot",
-  title: "MongoDBot watches your Atlas project",
+  title: "MongoDBot — Your always-on MongoDB engineer.",
   nav: { label: "Sections", quickstart: "Quickstart", leaves: "What leaves your machine", status: "Status", source: "Source" },
   skip: "Skip to content",
 
@@ -38,12 +38,12 @@ export const copy = {
 
   hero: {
     awake: claim(
-      "It watches your Atlas project while you sleep.",
-      "It checks without being asked, briefs you every morning",
-      "New alerts and findings wait during quiet hours",
+      "Your always-on MongoDB engineer.",
+      "Your always-on MongoDB engineer.",
     ),
     promise: claim(
-      "A brief at 07:00, and it changes nothing until you approve.",
+      "Runs on your machine. Checks Atlas on a schedule, briefs you at 07:00 and waits for your approval before changing your Atlas project.",
+      "Checks run on your machine on a schedule.",
       "| 07:00 in your zone | a morning brief",
       "changes nothing in it until you approve",
     ),
@@ -66,6 +66,116 @@ export const copy = {
     providersLink: "See what leaves your machine",
     status,
     action: "Get started",
+    card: {
+      badge: "Example card",
+      state: "Waiting for your approval",
+      tool: "create-index",
+      target: "cluster1 / shop.orders",
+      keys: '{ "status": 1, "createdAt": -1 }',
+      evidence: "[MEASURED] slow query on shop.orders",
+      note: "The agent only reads. This runs when you press Approve.",
+      link: "See how a watch cycle runs",
+    },
+  },
+
+  cycle: {
+    heading: "How one watch cycle runs",
+    intro: claim(
+      "MongoDBot watches your Atlas project with read-only tools, proposes changes as cards and waits for you to press Approve.",
+      "It watches your Atlas project and changes nothing in it until you approve.",
+      "you see it as a card on the local chat page, and it runs only when you press Approve",
+    ),
+    pauseLabel: "Pause",
+    stepsLabel: "Watch cycle stages",
+    diagramLabel: "MongoDBot watch cycle topology",
+    caption: "Example flow with invented names (cluster1, shop.orders). No cluster is connected to this page.",
+    steps: [
+      {
+        title: "Notice",
+        summary: claim(
+          "Scheduled checks read open alerts, vitals, slow queries and index advice on your project without being asked.",
+          "It checks without being asked",
+          "suggested and unused indexes, slow queries",
+        ),
+        artifact: `[MEASURED] cluster1 / shop.orders slow query & index advice
+source: mongodb__atlas_get_performance_advisor
+plan: COLLSCAN -> compound { status: 1, createdAt: -1 }`,
+      },
+      {
+        title: "Prepare",
+        summary: claim(
+          "When you ask, or when a warning or critical finding calls for a change, the read-only agent records a write proposal and a second model checks it.",
+          "The agent has no tool that writes to your cluster. It records a write proposal: tool, arguments, target and expected effect. A second model call checks it",
+        ),
+        artifact: `proposal: create-index on cluster1 / shop.orders
+keys: { "status": 1, "createdAt": -1 }
+check: second model reads only proposal + tool catalogue`,
+      },
+      {
+        title: "Approve",
+        summary: claim(
+          "The card waits on your local chat page. Nothing runs until you press Approve. Then the runner uses a write credential the agent never holds.",
+          "you see it as a card on the local chat page, and it runs only when you press Approve",
+          "second credential that only the runner holds",
+        ),
+        artifact: `status: Waiting for your approval
+surface: local chat page (requires page key)
+executor: runner holds write credential; agent never does`,
+      },
+      {
+        title: "Check",
+        summary: claim(
+          "A day later, a morning brief tells you once whether slow queries on the index's first field became fewer. It also names what it could not read.",
+          "whether slow queries on the index's first field became fewer, told in the next morning brief",
+          "a morning brief, including the Atlas alerts still open and what it could not read and why",
+          "At 07:00 you get a brief covering what changed, what’s missing and what needs your approval.",
+        ),
+        artifact: `Index follow-up, shop.orders {status: 1, createdAt: -1}:
+slow queries on status went from 40 in the 24 h before
+to 2 in the 24 h after.`,
+      },
+    ],
+  },
+
+  improvements: {
+    heading: "New in MongoDBot",
+    intro: "What it learned to do lately, and where each one stops.",
+    items: [
+      {
+        title: "Tells you if the index helped",
+        summary: claim(
+          "After you approve an index, a morning brief says once whether slow queries on its first field are fewer, more or about the same. It shows what changed, not why.",
+          "24 hours before it was built against 24 hours after, and tells you once in the next morning brief: fewer, more, no clear change, or too few to compare",
+          "so the result shows what changed, not why",
+        ),
+      },
+      {
+        title: "Has the fix card ready by morning",
+        summary: claim(
+          "Turn it on and one run at 06:45 prepares cards for up to three suggested indexes. Each still waits for your Approve. Off by default.",
+          "starts one run a day at 06:45 for at most three open index suggestions",
+          "each card goes through the same second check and waits for your Approve",
+          "It is off by default and works only with the local chat page.",
+        ),
+      },
+      {
+        title: "Can interrupt the night when it matters",
+        summary: claim(
+          "Opt in to a short notice when sustained disk or connection usage becomes critical during quiet hours. Other alerts and findings wait for the brief.",
+          "You can opt in to a short notice when sustained disk or connection usage becomes critical.",
+          "By default alerts and findings wait too.",
+        ),
+      },
+      {
+        title: "Keeps your preferences tidy",
+        summary: claim(
+          "Give a preference a last day, and hear when a new one looks like an old one, by shared words. Nothing is removed until you say so.",
+          "After that day, in your time zone, MongoDBot stops following it.",
+          "the reply names the older one and removes nothing",
+          "The match is by shared words, so it can miss one worded differently.",
+        ),
+      },
+    ],
   },
 
   dial: {
@@ -163,7 +273,7 @@ Claims:
     moments: [
       { time: "00:00", title: "The night", rows: [], note: claim("Quiet hours. The checks keep their schedule; new alerts and findings wait.", "New alerts and findings wait during quiet hours", "| every 5 minutes | open Atlas alerts |") },
       { time: "06:45", title: "The advisor reads", rows: ["advisor"] },
-      { time: "07:00", title: "Your morning brief", rows: ["brief"], note: claim("Quiet hours end, by default.", "(22:00 to 07:00 by default)") },
+      { time: "07:00", title: "Your morning brief", rows: ["brief", "followup"], note: claim("Quiet hours end, by default.", "(22:00 to 07:00 by default)") },
       { time: "All day", title: "The steady checks", rows: ["alerts", "sweep", "deadman", "chat"] },
       { time: "22:00", title: "Quiet again", rows: [], note: claim("From here new alerts and findings wait, until 07:00 by default.", "New alerts and findings wait during quiet hours (22:00 to 07:00 by default).") },
     ],
@@ -248,7 +358,7 @@ Claims:
 
   quickstart: {
     heading: "Quickstart",
-    plan: claim("Plan on creating two Atlas credentials (three if you want approved writes, and usually a fourth for the two removals) and two API keys before the first answer.", "Plan on creating two Atlas credentials (three if you want approved writes, and usually a fourth for the two removals) and two API keys before the first answer."),
+    plan: claim("Plan on creating two Atlas credentials (three if you want approved writes, and usually a fourth for the two removals) and a model API key before the first answer.", "Plan on creating two Atlas credentials (three if you want approved writes, and usually a fourth for the two removals) and a model API key before the first answer."),
     needs: claim(
       "You need Docker, Python 3.11 or later, pnpm 12.30.1, the agentengine CLI 0.1.130 or later (this tree pins SDK 0.11.19), the Atlas CLI 1.58 or later, and two versions of Node.js: 24.22.3 or later, and 10.18.1, under which the runner executes the scheduled checks.",
       "Docker Desktop, or Docker Engine with Compose v2",

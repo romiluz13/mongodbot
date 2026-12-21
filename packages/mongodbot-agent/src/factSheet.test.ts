@@ -172,6 +172,20 @@ describe("deployment_facts: the sheet", () => {
     ]);
   });
 
+  it("shows index follow-ups only once there is one", async () => {
+    const stored = data();
+    expect(await sheetOf(stored)).not.toContain("Index follow-ups");
+    stored.gateState!.push({ _id: "facts:follow_ups", at: at("2026-12-02T08:32:00Z"), lines: ["shopdb.orders {a: 1}: 40 slow queries in the 24 h before, 2 in the 24 h after"], more: 0 });
+    expect(section(await sheetOf(stored), "Index follow-ups").body).toBe("- shopdb.orders {a: 1}: 40 slow queries in the 24 h before, 2 in the 24 h after");
+  });
+
+  it("shows what the weekly update holds only once it has run", async () => {
+    const stored = data();
+    expect(await sheetOf(stored)).not.toContain("MongoDBot's own updates");
+    stored.gateState!.push({ _id: "facts:updates", at: at("2026-12-02T05:00:00Z"), lines: ["last run 2026-11-29: green"], more: 0 });
+    expect(section(await sheetOf(stored), "MongoDBot's own updates").body).toBe("- last run 2026-11-29: green");
+  });
+
   it("shows unresolved findings with their ids, most severe first, and never a resolved one", async () => {
     const findings = section(await sheetOf(data()), "Findings");
 

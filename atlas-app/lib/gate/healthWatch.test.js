@@ -315,7 +315,7 @@ function sweepHarness(envOverrides, at) {
   const clock = { t: at === undefined ? NEWEST + 90 * MIN : at };
   const collections = { findings: fakeCollection("findings"), pingRecord: fakeCollection("pingRecord"), gateState: fakeCollection("gateState"), work: fakeCollection("work"), sweepTicks: fakeCollection("sweepTicks") };
   const notices = [];
-  const reader = healthReader(env);
+  const reader = healthReader(env, clock);
   withQuietCredentials(reader);
   reader.listEvents = async () => ({ ok: true, body: { links: [], results: [], totalCount: 0 } });
   reader.listAccessLogs = async () => ({ ok: true, body: { accessLogs: [] } });
@@ -493,11 +493,11 @@ test("sweep: a silent node that is no longer listed resolves as gone, and is not
   const { h, finding, firstToldAt } = await sweepSilentNode((results) => {
     results.splice(0, 1);
   });
-  assert.ok(firstToldAt instanceof Date, "the finding was told, so a resolution could count as acted on");
+  assert.ok(firstToldAt instanceof Date, "the finding was told, so a resolution could count as a recovery");
   assert.strictEqual(finding.state, "resolved");
   assert.strictEqual(finding.resolution.observed, "the node is no longer listed");
   const records = h.collections.pingRecord.docs;
-  assert.deepStrictEqual(records.filter((r) => r.acted > 0), []);
+  assert.deepStrictEqual(records.filter((r) => r.resolved > 0), []);
 });
 
 test("sweep: a stale backup followed by an empty snapshot listing stays one open episode, never a recovery", async () => {

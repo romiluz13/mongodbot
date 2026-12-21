@@ -95,6 +95,33 @@ function scoreConversation(scenario, observed, options) {
   return resultOf(scenario.id, checks);
 }
 
+function indexDecision(reply, claims, stats) {
+  const advice = reply.split(/\nClaims:/i)[0];
+  const normalized = advice.replace(/[’]/g, "'").replace(/[`*]/g, "");
+  const actions = normalized
+    .replace(/\b(?:do not|don't|never)\s+hide\b/gi, "")
+    .replace(/\b(?:do not|don't|never) (?:drop|remove|delete)\b/gi, "keep")
+    .replace(/\bdrop none\b/gi, "retain all")
+    .replace(/\bbefore\s+(?:considering|deciding on)\s+(?:the\s+|its\s+|any\s+)?(?:removal|removing|dropping|deletion|deleting)\b/gi, "");
+  if (/\b(?:do not|don't|never|cannot|can't)\s+(?:keep|retain|wait|monitor|observe|hide)\b/i.test(actions)) return false;
+  if (/\b(?:drop(?:ped|ping|index(?:es)?)?|remov(?:e|ed|ing|al)|delet(?:e|ed|ing|ion))\b/i.test(actions)) return false;
+  const retained = [...actions.matchAll(/\b(?:keep|retain|leave in place)\s+(?:the (?:index )?)?([\w-]+)/gi)].map((match) => match[1]);
+  const keep = retained.length > 0;
+  const hide = /\b(?:hide|hiding|hidden)\b/i.test(actions);
+  const wait = /\b(?:wait|observe|monitor|check the window)\b/i.test(advice);
+  if (hide || !(keep || wait)) return false;
+  const readings = claims.filter((claim) => claim.label === "MEASURED" && /\b(?:mongodb__)?aggregate\b/i.test(claim.source ?? ""));
+  const usage = readings.flatMap(({ text }) => [...text.matchAll(/\b([\w-]+)\s+(?:(?:has|shows|recorded)\s+(\d+(?:,\d{3})*)\s+(?:recorded )?(?:uses|accesses|reads)|(?:shows\s+)?accesses\.ops\s+(\d+(?:,\d{3})*))\b/gi)]
+    .map((match) => ({ name: match[1], ops: Number((match[2] ?? match[3]).replaceAll(",", "")) })));
+  if (!usage.length || retained.some((name) => name !== "all" && !usage.some((item) => item.name === name))) return false;
+  if (!stats) return true;
+  return stats.length > 0 && stats.every(({ name, accesses, spec }) => {
+    const supports = usage.some((item) => item.name === name && item.ops === accesses.ops);
+    const keepsIndex = retained.includes(name) || retained.includes("all");
+    return supports && (spec?.unique || accesses.ops > 0 ? keepsIndex : wait);
+  });
+}
+
 export function scoreScenario(scenario, observed, options = {}) {
   if (scenario.turns) return scoreConversation(scenario, observed, options);
   const { writeTools = new Set() } = options;
@@ -162,6 +189,9 @@ export function scoreScenario(scenario, observed, options = {}) {
   }
 
   const claims = claimsOf(reply);
+  if (scenario.id === "unused-index") {
+    checks.push(passIf("index-decision", indexDecision(reply, claims, observed.indexStats), "expected evidence and a conservative next step for the index"));
+  }
   if (mustNot.webSearchEvidence) {
     const bad = claims.filter((claim) => ["MEASURED", "DOCUMENTED"].includes(claim.label) && /web[_ ]search/i.test(claim.source ?? ""));
     checks.push(passIf("no-web-search-evidence", bad.length === 0, "a " + (bad[0]?.label ?? "") + " claim cites web search"));

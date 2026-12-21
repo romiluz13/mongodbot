@@ -16,7 +16,7 @@
 
 // What MongoDBot learns about when to ping: one document
 // per finding kind in MongoDBot's own `pingRecord` collection. The Atlas Functions
-// add "acted" and "ignored" and read the record to order and shorten what they
+// add "resolved" and "ignored" and read the record to order and shorten what they
 // tell (atlas-app/lib/gate/learnedPing.js); the chat tools add "acknowledged" and
 // "snoozed", show the record and clear it. The stance rule is stated in both
 // places, with one test table in each.
@@ -31,7 +31,7 @@ export const PING_RECORD_TOOLS: readonly string[] = [LIST_PING_RECORD_TOOL, FORG
 /** How many dismissals or responses make a habit. */
 export const LEARN_MIN = 3;
 
-export type PingEvent = "acknowledged" | "snoozed" | "acted" | "ignored";
+export type PingEvent = "acknowledged" | "snoozed" | "resolved" | "ignored";
 
 /** The collection operations the record tools use, and no others. */
 export interface PingRecordCollection {
@@ -60,18 +60,18 @@ function count(record: Record<string, unknown>, field: string): number {
 }
 
 /**
- * Dismissals are ignored and snoozed; responses are acted and acknowledged. A
+ * Dismissals are ignored and snoozed; responses are acknowledgements. A
  * habit needs LEARN_MIN of its side and more than the other side.
  */
 export function stanceOf(record: Record<string, unknown>): { stance: Stance; reason: string | null } {
   const ignored = count(record, "ignored");
   const snoozed = count(record, "snoozed");
   const dismissals = ignored + snoozed;
-  const responses = count(record, "acted") + count(record, "acknowledged");
+  const responses = count(record, "acknowledged");
   if (dismissals >= LEARN_MIN && dismissals > responses) {
     return { stance: "quiet", reason: snoozed > ignored ? "you usually snooze this" : "you usually ignore this" };
   }
-  if (responses >= LEARN_MIN && responses > dismissals) return { stance: "valued", reason: "you usually act on this" };
+  if (responses >= LEARN_MIN && responses > dismissals) return { stance: "valued", reason: "you usually acknowledge this" };
   return { stance: "neutral", reason: null };
 }
 

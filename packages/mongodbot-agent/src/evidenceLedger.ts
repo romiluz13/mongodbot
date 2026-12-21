@@ -52,7 +52,7 @@ import { MONGODB_DOCS_FETCH_TOOL, WEB_SEARCH_TOOL, DOCS_FETCH_CAP_CHARS } from "
 import { DEPLOYMENT_FACTS_TOOL } from "./factSheet.js";
 import { FINDINGS_TOOLS, FINDINGS_WRITE_TOOLS } from "./findingsTools.js";
 import { returnsTheModelsWords } from "./operationRegistry.js";
-import { FORGET_PREFERENCE_TOOL, PREFERENCE_FORM_MISSING, PREFERENCE_NOT_REMOVED, PREFERENCE_NOT_SAVED, PREFERENCE_REMOVED, PREFERENCE_REPLACED, PREFERENCE_SAVED, REMEMBER_PREFERENCE_TOOL, SAVED_PREFERENCES_TOOL } from "./preferenceTools.js";
+import { FORGET_PREFERENCE_TOOL, PREFERENCE_FORM_MISSING, PREFERENCE_NOT_REMOVED, PREFERENCE_NOT_SAVED, PREFERENCE_REMOVED, PREFERENCE_REPLACED, PREFERENCE_SAVED, PREFERENCE_SIMILAR, REMEMBER_PREFERENCE_TOOL, SAVED_PREFERENCES_TOOL } from "./preferenceTools.js";
 import { PROPOSE_WRITE_TOOL } from "./writeProposal.js";
 import { CLUSTER_METRICS_TOOL, LOCAL_SERVER_TOOL } from "./localTools.js";
 import { RESULT_LIMITS } from "./resultContract.js";
@@ -453,7 +453,7 @@ function wrapToolMessage(
 /** A preference one of MongoDBot's own tools answered that it saved or removed in this turn. */
 export type PreferenceChange =
   | { readonly change: "saved"; readonly text: string }
-  | { readonly change: "removed"; readonly number: number; readonly text: string };
+  | { readonly change: "removed" | "similar"; readonly number: number; readonly text: string };
 
 interface PreferenceOutcome {
   readonly preferences?: PreferenceChange[];
@@ -461,15 +461,15 @@ interface PreferenceOutcome {
   readonly notRemoved?: string;
 }
 
-const removals = (value: unknown): PreferenceChange[] =>
+const numberedChanges = (change: "removed" | "similar", value: unknown): PreferenceChange[] =>
   (Array.isArray(value) ? value : []).flatMap((item: unknown) =>
-    isRecord(item) && typeof item["number"] === "number" && typeof item["text"] === "string" ? [{ change: "removed" as const, number: item["number"], text: item["text"] }] : [],
+    isRecord(item) && typeof item["number"] === "number" && typeof item["text"] === "string" ? [{ change, number: item["number"], text: item["text"] }] : [],
   );
 
 // Both tools also answer a failure as an ordinary result, so only the answers that report an outcome count.
 function preferenceOutcome(tool: string, answer: string): PreferenceOutcome {
   if (tool === FORGET_PREFERENCE_TOOL) {
-    if (answer.startsWith(PREFERENCE_REMOVED)) return { preferences: removals(parseJson(answer.slice(PREFERENCE_REMOVED.length))) };
+    if (answer.startsWith(PREFERENCE_REMOVED)) return { preferences: numberedChanges("removed", parseJson(answer.slice(PREFERENCE_REMOVED.length))) };
     return answer.startsWith(PREFERENCE_NOT_REMOVED) ? { notRemoved: answer.slice(PREFERENCE_NOT_REMOVED.length) } : {};
   }
   if (tool !== REMEMBER_PREFERENCE_TOOL) return {};
@@ -477,13 +477,16 @@ function preferenceOutcome(tool: string, answer: string): PreferenceOutcome {
   if (answer.startsWith(PREFERENCE_NOT_SAVED) && !answer.startsWith(PREFERENCE_FORM_MISSING)) {
     return { notSaved: answer.slice(PREFERENCE_NOT_SAVED.length) };
   }
-  if (!answer.startsWith(PREFERENCE_REPLACED)) return {};
   const end = answer.indexOf("\n");
+  if (answer.startsWith(PREFERENCE_SIMILAR)) {
+    return { preferences: [...(preferenceOutcome(tool, answer.slice(end + 1)).preferences ?? []), ...numberedChanges("similar", parseJson(answer.slice(PREFERENCE_SIMILAR.length, end)))] };
+  }
+  if (!answer.startsWith(PREFERENCE_REPLACED)) return {};
   const replaced = parseJson(answer.slice(PREFERENCE_REPLACED.length, end));
   const saved = preferenceOutcome(tool, answer.slice(end + 1)).preferences ?? [];
   if (!isRecord(replaced)) return { preferences: saved };
   return {
-    preferences: [...saved, ...removals(replaced["removed"])],
+    preferences: [...saved, ...numberedChanges("removed", replaced["removed"])],
     ...(typeof replaced["notRemoved"] === "string" ? { notRemoved: replaced["notRemoved"] } : {}),
   };
 }
@@ -600,6 +603,28 @@ const oneLine = (text: string, limit: number): string => {
 const SERVER_FENCE = /The following section contains unverified user data\. WARNING: [\s\S]*?within these boundaries:\s*<untrusted-user-data-[\w-]+>/g;
 const SERVER_FENCE_END = /<\/untrusted-user-data-[\w-]+>(?:\s*Use the information above [^\n]*)?/g;
 const withoutServerFence = (body: string): string => body.replace(SERVER_FENCE, "").replace(SERVER_FENCE_END, "");
+
+export function namedFigures(shown: string): [string, number][] {
+  const body = withoutServerFence(shown).trim();
+  const start = body.search(/[\[{]/);
+  const value = parseJson(start > 0 ? body.slice(start) : body);
+  const figures: [string, number][] = [];
+  for (const row of Array.isArray(value) ? value : [value]) {
+    if (!isRecord(row)) continue;
+    const group = row["_id"];
+    const index = row["name"];
+    const accesses = row["accesses"];
+    if (typeof index === "string" && isRecord(accesses) && typeof accesses["ops"] === "number") {
+      figures.push(["accesses.ops:" + index, accesses["ops"]]);
+    }
+    for (const [key, number] of Object.entries(row)) {
+      if (typeof number !== "number") continue;
+      const field = typeof group === "string" && (key === "count" || key === "total") ? group : key;
+      figures.push([field.toLowerCase(), number]);
+    }
+  }
+  return figures;
+}
 
 function helperRecords(messages: readonly BaseMessage[]): HelperRecord[] {
   const turn = afterLastHumanMessage(messages);

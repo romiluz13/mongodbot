@@ -3,13 +3,13 @@
 const { SEVERITY_RANK } = require("./gateShared");
 
 const DAY_MS = 86400000;
-// How many dismissals or responses make a habit, and how many days decide "acted" and "ignored".
+// How many dismissals or responses make a habit, and how many days decide "resolved" and "ignored".
 // packages/mongodbot-agent/src/pingRecordTools.ts states the same stance rule for the chat tool.
 const LEARN_MIN = 3;
-const ACTED_DAYS = 3;
+const RESOLUTION_DAYS = 3;
 const IGNORE_DAYS = 3;
 const SHORT_TITLE_CHARS = 100;
-const EVENTS = ["acknowledged", "snoozed", "acted", "ignored"];
+const EVENTS = ["acknowledged", "snoozed", "resolved", "ignored"];
 
 const LAST_SEGMENT = { vitals: true, backups: true, data_size: true, events: true };
 const SECOND_SEGMENT = { access_list: true, db_users: true, auditing: true };
@@ -29,14 +29,14 @@ function count(record, field) {
   return record && typeof record[field] === "number" ? record[field] : 0;
 }
 
-// Dismissals are ignored and snoozed; responses are acted and acknowledged. A habit needs LEARN_MIN of its side, and more than the other side.
+// Dismissals are ignored and snoozed; responses are acknowledgements. A habit needs LEARN_MIN of its side, and more than the other side.
 function stanceOf(record) {
   const ignored = count(record, "ignored");
   const snoozed = count(record, "snoozed");
   const dismissals = ignored + snoozed;
-  const responses = count(record, "acted") + count(record, "acknowledged");
+  const responses = count(record, "acknowledged");
   if (dismissals >= LEARN_MIN && dismissals > responses) return { stance: "quiet", reason: snoozed > ignored ? "you usually snooze this" : "you usually ignore this" };
-  if (responses >= LEARN_MIN && responses > dismissals) return { stance: "valued", reason: "you usually act on this" };
+  if (responses >= LEARN_MIN && responses > dismissals) return { stance: "valued", reason: "you usually acknowledge this" };
   return { stance: "neutral", reason: null };
 }
 
@@ -130,11 +130,11 @@ async function recordEvent(collections, kind, event, at, days) {
   return false;
 }
 
-// The owner acted when the finding resolved within ACTED_DAYS of the last time he was told, and it was not already counted as ignored: a proxy, since MongoDBot sees the cause go, not who removed it.
-async function recordActed(deps, finding, at) {
+// A resolution shows the condition cleared. Its cause is unknown.
+async function recordResolution(deps, finding, at) {
   if (!(finding.firstToldAt instanceof Date) || !(finding.lastToldAt instanceof Date) || finding.ignoredRecordedAt instanceof Date) return false;
-  if (at - finding.lastToldAt.getTime() > ACTED_DAYS * DAY_MS) return false;
-  return recordEvent(deps.collections, kindOf(finding), "acted", at);
+  if (at - finding.lastToldAt.getTime() > RESOLUTION_DAYS * DAY_MS) return false;
+  return recordEvent(deps.collections, kindOf(finding), "resolved", at);
 }
 
 // Ignored: told, still open IGNORE_DAYS after the first telling of this episode, and the owner neither acknowledged nor snoozed it. The claim on the finding makes an episode count once.
@@ -152,4 +152,4 @@ async function recordIgnored(deps, findings, at) {
   }
 }
 
-module.exports = { kindOf, stanceOf, shortTitle, arrange, loadRecords, recordEvent, recordActed, recordIgnored, LEARN_MIN, ACTED_DAYS, IGNORE_DAYS };
+module.exports = { kindOf, stanceOf, shortTitle, arrange, loadRecords, recordEvent, recordResolution, recordIgnored, LEARN_MIN, RESOLUTION_DAYS, IGNORE_DAYS };

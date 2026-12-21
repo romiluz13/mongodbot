@@ -162,8 +162,11 @@ async function savedBy(deps, row, summary) {
   return { texts: saved.map((doc) => doc.text), replacing };
 }
 
+const whereToLook = (row) => (row.fixCards ? "A card it had already prepared is on the chat page; for another, ask me in chat." : "Look at the alert in Atlas.");
+
 // Only a daily review's run carries dayRunsAgain, and only a run that ended empty releases its date.
 function afterAnEndedRun(row) {
+  if (row.fixCards) return whereToLook(row);
   if (row.dayRunsAgain === true) return "The daily review runs again at a later check today, before quiet hours.";
   if (row.dayRunsAgain === false) return "It will not run again today. Look at the alert in Atlas.";
   return "It will not retry. Look at the alert in Atlas.";
@@ -191,7 +194,7 @@ function noticeFor(row, kind, detail, saved) {
         }
       : {
           cause: "result_rejected:" + row._id,
-          text: line + "MongoDBot's diagnosis finished, but its result failed MongoDBot's checks, so nothing was sent. Look at the alert in Atlas.",
+          text: line + "MongoDBot's diagnosis finished, but its result failed MongoDBot's checks, so nothing was sent. " + whereToLook(row),
         };
   }
   return chat
@@ -201,7 +204,7 @@ function noticeFor(row, kind, detail, saved) {
       }
     : {
         cause: "execution_unresolved:" + row._id,
-        text: line + "MongoDBot never received a result within " + detail + " hours. It will not wait longer, and nothing will be sent. Look at the alert in Atlas.",
+        text: line + "MongoDBot never received a result within " + detail + " hours. It will not wait longer, and nothing will be sent. " + whereToLook(row),
       };
 }
 

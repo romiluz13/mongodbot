@@ -82,6 +82,8 @@ const FACT_SECTIONS = [
   { detector: "db_users", title: "Database users", cadence: ADVISOR, bound: 230 },
   { detector: "data_size", title: "Database sizes", cadence: ADVISOR, bound: 260 },
   { detector: "slow_query", title: "Slow query shapes", cadence: ADVISOR, bound: 450 },
+  { detector: "follow_ups", title: "Index follow-ups", cadence: SWEEP, bound: 240 },
+  { detector: "updates", title: "MongoDBot's own updates", cadence: "written with the morning brief", bound: 300 },
   { detector: "query_shapes", title: "Query shapes", cadence: ADVISOR, bound: 450 },
   { detector: "namespace_latency", title: "Namespace latency", cadence: ADVISOR, bound: 340 },
   { detector: "alert_configs", title: "Alert settings", cadence: ADVISOR, bound: 130 },
@@ -229,7 +231,8 @@ function render(record: Awaited<ReturnType<typeof readRecord>>, now: number, own
     section(`## Backup and node checks | ${checkedAt(latest(checkDocs.map(([, doc]) => doc?.["at"])))} | ${SWEEP}`, bounded(checkLines, BOUNDS.checks), "- nothing stored yet"),
     section(header("Atlas events, last 7 days", isRow(sweep["events"]) ? (sweep["events"] as Row)["lastReadAt"] : undefined, SWEEP), bounded(eventLines, BOUNDS.events), "- none recorded"),
     section(header("Pending write proposals", new Date(now), "live record"), bounded(proposalLines, BOUNDS.proposals), "- none waiting"),
-    ...FACT_SECTIONS.map((spec) => {
+    // Most owners have no follow-up and no weekly update, and an empty section would take room from the findings.
+    ...FACT_SECTIONS.filter((spec) => !["follow_ups", "updates"].includes(spec.detector) || record.state(`facts:${spec.detector}`)["at"] !== undefined).map((spec) => {
       const kept = record.state(`facts:${spec.detector}`);
       const lines = (Array.isArray(kept["lines"]) ? (kept["lines"] as unknown[]) : []).map((line) => clip(`- ${flat(line)}`, 180));
       const unstored = typeof kept["more"] === "number" ? kept["more"] : 0;

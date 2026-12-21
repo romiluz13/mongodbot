@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { accessSync, constants, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, copyFileSync, mkdirSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -429,7 +429,29 @@ export function createEffects({ root, backupDir, exec = execReal, fetchImpl = fe
     now,
     log,
     registry: { latest: latestPackage, releases: releasesOf, deprecated: deprecationOf },
-    deps: manifests,
+    deps: {
+      ...manifests,
+      async stage(changes) {
+        const dir = mkdtempSync(path.join(os.tmpdir(), "mongodbot-deps-"));
+        try {
+          const stagedAgent = path.join(dir, "agents/mongodbot");
+          for (const file of ["package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml", "agents/mongodbot/package.json", "agents/mongodbot/package-lock.json", ...packageJsonFiles(root)]) {
+            const target = path.join(dir, file);
+            mkdirSync(path.dirname(target), { recursive: true });
+            copyFileSync(path.join(root, file), target);
+          }
+          await createManifests({ root: dir }).apply(changes);
+          const options = { env: capped(), timeout: 20 * MINUTE };
+          await must(raised, "pnpm", ["install", "--no-frozen-lockfile", "--config.minimumReleaseAgeStrict=true", "--strict-peer-dependencies", "--ignore-scripts"], { ...options, cwd: dir }, "staged pnpm install");
+          await must(raised, "npm", ["install", "--package-lock-only", "--ignore-scripts", "--min-release-age=1"], { ...options, cwd: stagedAgent }, "staged npm lockfile for the agent image");
+          const smoke = 'import { ChatGoogle } from "@langchain/google"; import { ChatAnthropic } from "@langchain/anthropic";';
+          await must(raised, process.execPath, ["--input-type=module", "--eval", smoke], { cwd: stagedAgent, env: { NODE_OPTIONS: SUITE_HEAP }, timeout: MINUTE }, "provider imports");
+          return { pnpm: readFileSync(path.join(dir, "pnpm-lock.yaml"), "utf8"), npm: readFileSync(path.join(stagedAgent, "package-lock.json"), "utf8") };
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
+      },
+    },
     actions: {
       read: async () => pinnedActions(),
       releases: releasesOfAction,
@@ -479,7 +501,7 @@ export function createEffects({ root, backupDir, exec = execReal, fetchImpl = fe
       },
       async apply(newest) {
         try {
-          await skills.apply(newest);
+          return await skills.apply(newest);
         } finally {
           if (cloneDir) rmSync(cloneDir, { recursive: true, force: true });
         }
@@ -539,11 +561,12 @@ export function createEffects({ root, backupDir, exec = execReal, fetchImpl = fe
       restore: (handle) => handle.store.restore(handle),
     },
     steps: {
-      // Without strict, pnpm installs a release younger than the minimum age and exempts it in pnpm-workspace.yaml.
-      async install({ frozen }) {
-        await must(raised, "pnpm", ["install", ...(frozen ? ["--frozen-lockfile"] : ["--no-frozen-lockfile", "--config.minimumReleaseAgeStrict=true"])], { cwd: root, env: capped(), timeout: 20 * MINUTE }, "pnpm install");
-        // The agent image installs with npm ci from its own lockfile; a rollback restores that file instead.
-        if (!frozen) await must(raised, "npm", ["install", "--package-lock-only", "--ignore-scripts", "--min-release-age=1"], { cwd: agentDir, env: capped(), timeout: 20 * MINUTE }, "npm lockfile for the agent image");
+      async install({ locks }) {
+        if (locks) {
+          writeFileSync(path.join(root, "pnpm-lock.yaml"), locks.pnpm);
+          writeFileSync(path.join(agentDir, "package-lock.json"), locks.npm);
+        }
+        await must(raised, "pnpm", ["install", "--frozen-lockfile"], { cwd: root, env: capped(), timeout: 20 * MINUTE }, "pnpm install");
       },
       build: () => must(raised, "pnpm", ["run", "build:mongodbot"], { cwd: root, env: capped(), timeout: 20 * MINUTE }, "pnpm run build:mongodbot"),
     },

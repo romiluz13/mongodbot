@@ -38,7 +38,7 @@ function harness(options) {
   const notices = [];
   const startRunCalls = [];
   const readerCalls = [];
-  const reader = Object.assign(vitalsReader(env.vitals), {
+  const reader = Object.assign(vitalsReader(env.vitals, clock), {
     async listEvents(params) {
       readerCalls.push(clone(params));
       if (env.throws) throw new Error(env.throws);
@@ -659,13 +659,13 @@ test("a vitals failure leaves the events detector reading, and an events failure
 
 test("the ping line and the payload follow what the owner does with each kind: a valued kind first, an ignored one after with its reason, every finding still told", async () => {
   const h = harness();
-  await h.collections.pingRecord.insertOne({ _id: "events:COMPUTE_AUTO_SCALE_MAX_INSTANCE_SIZE_FAIL_BASE", acted: 3 });
+  await h.collections.pingRecord.insertOne({ _id: "events:COMPUTE_AUTO_SCALE_MAX_INSTANCE_SIZE_FAIL_BASE", acknowledged: 3 });
   await h.collections.pingRecord.insertOne({ _id: "events:GROUP_SERVICE_ACCOUNT_SECRETS_EXPIRING", ignored: 3 });
   await h.sweep();
   const autoscale = h.finding(AUTOSCALE_ID);
   const secrets = h.finding(SECRETS_ID);
   const work = h.collections.work.docs[0];
-  assert.strictEqual(work.alertLine, "Finding: " + autoscale.title + " (you usually act on this); " + secrets.title + " (you usually ignore this)");
+  assert.strictEqual(work.alertLine, "Finding: " + autoscale.title + " (you usually acknowledge this); " + secrets.title + " (you usually ignore this)");
   assert.deepStrictEqual(work.payload.findings.map((f) => f.id), [AUTOSCALE_ID, SECRETS_ID]);
   assert.strictEqual(work.payload.findings[1].title, secrets.title, "the payload keeps the full title");
   assert.strictEqual(secrets.toldCount, 1);
@@ -676,4 +676,120 @@ test("without a record the ping line keeps its default order and wording", async
   await h.sweep();
   const work = h.collections.work.docs[0];
   assert.strictEqual(work.alertLine, "Finding: " + h.finding(SECRETS_ID).title + "; " + h.finding(AUTOSCALE_ID).title);
+});
+
+test("only explicit opt-in interrupts quiet hours for fresh critical capacity, without disclosing a target or starting a diagnosis", async () => {
+  for (const interrupt of [undefined, "true", false, true]) {
+    const h = harness({
+      at: Date.parse("2026-10-24T22:30:00Z"),
+      config: { utcOffsetMinutes: undefined, timeZone: "Asia/Jerusalem", interruptCriticalCapacity: interrupt },
+      vitals: { cluster: clusterBody({ instanceSize: "M10" }) },
+    });
+    setNodes(h, { DISK_PARTITION_SPACE_PERCENT_USED: [96] });
+    assert.strictEqual((await h.sweep()).cause, "quiet_hold");
+    assert.strictEqual(h.notices.length, interrupt === true ? 1 : 0);
+    if (interrupt !== true) continue;
+    assert.match(h.notices[0].text, /critical disk/i);
+    assert.doesNotMatch(h.notices[0].text, /shopcluster|96|mongodb\.net/);
+    h.advance(60 * MIN);
+    await h.sweep();
+    assert.strictEqual(new Set(h.notices.map((notice) => notice.cause)).size, 1);
+    assert.strictEqual(h.startRunCalls.length, 0);
+    assert.strictEqual(h.finding(DISK_ID).tellPending, true);
+  }
+});
+
+test("a renewed critical breach interrupts again after an acknowledged warning without repeating a continuous breach", async () => {
+  const h = harness({
+    at: Date.parse("2026-11-27T00:00:00Z"), events: [], config: { interruptCriticalCapacity: true },
+    vitals: { cluster: clusterBody({ instanceSize: "M10" }) },
+  });
+  for (const percent of [96, 96, 82, 96, 96]) {
+    setNodes(h, { DISK_PARTITION_SPACE_PERCENT_USED: [percent] });
+    await h.sweep();
+    if (percent === 82) await h.collections.findings.updateOne({ _id: DISK_ID }, { $set: { state: "acknowledged" } });
+    h.advance(30 * MIN);
+  }
+  assert.strictEqual(h.finding(DISK_ID).state, "open");
+  assert.strictEqual(new Set(h.notices.map((notice) => notice.cause)).size, 2);
+  assert.strictEqual(h.startRunCalls.length, 0);
+});
+
+test("losing a critical node's readings cannot manufacture a recovery and second interruption", async () => {
+  const h = harness({
+    at: Date.parse("2026-11-27T00:00:00Z"), events: [], config: { interruptCriticalCapacity: true },
+    vitals: { cluster: clusterBody({ instanceSize: "M10" }) },
+  });
+  setNodes(h, { DISK_PARTITION_SPACE_PERCENT_USED: [82] });
+  for (const values of [[96], [], [96]]) {
+    h.env.vitals.values[PRIMARY] = { DISK_PARTITION_SPACE_PERCENT_USED: values };
+    await h.sweep();
+    assert.strictEqual(h.finding(DISK_ID).severity, "critical");
+    if (h.notices.length === 1) await h.collections.findings.updateOne({ _id: DISK_ID }, { $set: { state: "acknowledged" } });
+    h.advance(30 * MIN);
+  }
+  assert.strictEqual(h.finding(DISK_ID).state, "acknowledged");
+  assert.strictEqual(h.notices.length, 1);
+});
+
+test("missing capacity readings keep the last complete snapshot and prevent an all quiet brief until recovery", async () => {
+  const h = harness({ events: [] });
+  for (const name of ["briefTicks", "maintenanceRuns", "memoryHealth", "outbox"]) h.collections[name] = fakeCollection(name);
+  await h.sweep();
+  h.advance(30 * MIN);
+  setNodes(h, { SYSTEM_MEMORY_USED: [2000000], CONNECTIONS: [], DISK_PARTITION_SPACE_PERCENT_USED: [] });
+  await h.sweep();
+  await h.collections.gateState.insertOne({ _id: "alerts", readAt: new Date(h.clock.t), open: [] });
+  await require("./briefCore").runBrief(h.deps);
+  const brief = h.notices.find((notice) => notice.cause.startsWith("brief:")).text;
+  assert.doesNotMatch(brief, /all quiet/);
+  assert.match(brief, /Cannot read: .*connections.*disk/);
+  assert.match(brief, /Vitals: last successful check/);
+  assert.doesNotMatch(brief, /Vitals: M30/);
+  assert.strictEqual(h.collections.gateState.docs.find((doc) => doc._id === "vitals").at.getTime(), NOON);
+  h.advance(30 * MIN);
+  h.env.vitals.values = calmNodes();
+  await h.sweep();
+  assert.deepStrictEqual(h.collections.gateState.docs.find((doc) => doc._id === "blind:sweep").spots, []);
+  assert.strictEqual(h.collections.gateState.docs.find((doc) => doc._id === "vitals").at.getTime(), h.clock.t);
+});
+
+test("a missing process cannot resolve a critical disk incident when the cluster still has three nodes", async () => {
+  const h = harness({ events: [], at: Date.parse("2026-11-27T00:00:00Z"), config: { interruptCriticalCapacity: true } });
+  h.env.vitals.values[PRIMARY] = { SYSTEM_MEMORY_USED: [2000000], DISK_PARTITION_SPACE_PERCENT_USED: [96] };
+  await h.sweep();
+  const all = h.env.vitals.processes;
+  h.env.vitals.processes = { results: all.results.filter((process) => process.id !== PRIMARY), totalCount: all.totalCount - 1 };
+  h.advance(30 * MIN);
+  await h.sweep();
+  assert.strictEqual(h.finding(DISK_ID).state, "open");
+  h.env.vitals.processes = all;
+  h.advance(30 * MIN);
+  await h.sweep();
+  assert.strictEqual(new Set(h.notices.map((notice) => notice.cause)).size, 1);
+});
+
+test("a follow-up that fails is noted and stops nothing else the sweep does", async () => {
+  const h = harness();
+  h.deps.localRunner = true;
+  h.deps.config.databaseName = "shopdb";
+  h.collections.followUps = fakeCollection("follow_ups");
+  h.collections.writeApprovals = { find() { throw new Error("no answer"); } };
+  const tick = await h.sweep();
+  assert.notStrictEqual(tick.cause, "error");
+  assert.strictEqual(h.state().ranAt.getTime(), NOON);
+  assert.deepStrictEqual(h.warnLines().map((line) => [line.cause, line.error]), [["follow_up_error", "no answer"]]);
+});
+
+test("the sweep tells its findings before it reads logs for follow-ups", async () => {
+  const h = harness();
+  h.deps.localRunner = true;
+  h.deps.config.databaseName = "shopdb";
+  h.collections.followUps = fakeCollection("follow_ups");
+  let callsBefore = null;
+  h.collections.writeApprovals = { find() { callsBefore = [h.startRunCalls.length, h.state().ranAt.getTime()]; return { toArray: async () => [] }; } };
+  h.env.vitals.values[PRIMARY] = { SYSTEM_MEMORY_USED: [2000000], DISK_PARTITION_SPACE_PERCENT_USED: [96] };
+  const tick = await h.sweep();
+  assert.ok(tick.workId, JSON.stringify(tick));
+  assert.deepStrictEqual(callsBefore, [1, NOON]);
 });

@@ -76,14 +76,16 @@ test("the agents/mongodbot suite reports the failing test titles from the vitest
 // A command started raised (raisedOom), as the command itself.
 const unraised = (call) => (call.cmd === "/bin/sh" && call.args[0] === "-c" && call.args[2] === "mongodbot-oom" ? { ...call, cmd: call.args[4], args: call.args.slice(5) } : call);
 
-test("install uses the lockfile-updating form for an update and the frozen form for a rollback; the build is the workspace script", async () => {
+test("promotion uses exactly the staged locks, and a rollback never rewrites the restored locks", async () => {
   const m = build();
-  await m.effects.steps.install({ frozen: false });
-  await m.effects.steps.install({ frozen: true });
+  await m.effects.steps.install({ locks: { pnpm: "candidate yaml", npm: "candidate json" } });
+  assert.equal(readFileSync(path.join(m.root, "pnpm-lock.yaml"), "utf8"), "candidate yaml");
+  assert.equal(readFileSync(path.join(m.agentDir, "package-lock.json"), "utf8"), "candidate json");
+  writeFileSync(path.join(m.root, "pnpm-lock.yaml"), "original");
+  await m.effects.steps.install({});
+  assert.equal(readFileSync(path.join(m.root, "pnpm-lock.yaml"), "utf8"), "original");
   await m.effects.steps.build();
-  assert.deepEqual(m.calls.map(unraised).map((c) => c.args.join(" ")), ["install --no-frozen-lockfile --config.minimumReleaseAgeStrict=true", "install --package-lock-only --ignore-scripts --min-release-age=1", "install --frozen-lockfile", "run build:mongodbot"]);
-  assert.equal(m.calls.map(unraised)[1].cmd, "npm");
-  assert.match(m.calls[1].cwd, /agents\/mongodbot$/);
+  assert.deepEqual(m.calls.map(unraised).map((c) => c.args.join(" ")), ["install --frozen-lockfile", "install --frozen-lockfile", "run build:mongodbot"]);
 });
 
 test("a restart is `systemctl --user restart <unit>` and its failure is thrown", async () => {
@@ -635,7 +637,7 @@ test("the install, the build, every suite and the typecheck start raised for the
     return { status: 0, stdout: "", stderr: "" };
   };
   const m = build({ exec });
-  await m.effects.steps.install({ frozen: true });
+  await m.effects.steps.install({});
   await m.effects.steps.build();
   for (const name of ["atlas-app", "mongodbot-agent", "agents-mongodbot", "agents-mongodbot-gate", "mongodbot-local", "mongodbot-trace", "evals"]) await m.effects.suites.run(name);
   await m.effects.skills.review();
@@ -777,4 +779,42 @@ test("a request to the playground that cannot be made says which host and why", 
   const verdict = await failing.effects.health.check({ since: new Date() });
   assert.strictEqual(verdict.ok, false);
   assert.match(verdict.reason, /the chat round trip could not run: fetch failed \(127\.0\.0\.1:3000: ECONNREFUSED\)/);
+});
+
+test("resolve candidate locks and import both providers in a disposable workspace before promotion", async () => {
+  for (const failure of ["", "pnpm", "npm", process.execPath]) {
+    let stage;
+    const commands = [];
+    const m = build({ exec: async (cmd, args, options) => {
+      const call = unraised({ cmd, args });
+      commands.push(call);
+      if (!stage) stage = options.cwd;
+      assert.notEqual(stage, m.root);
+      assert.equal(existsSync(path.join(stage, "local-only")), false);
+      assert.equal(JSON.parse(readFileSync(path.join(stage, "packages/lib/package.json"))).dependencies.pkg, "1.0.1");
+      if (call.cmd === failure) return { status: 1, stderr: "candidate failed" };
+      if (call.cmd === "pnpm") writeFileSync(path.join(stage, "pnpm-lock.yaml"), "new yaml");
+      if (call.cmd === "npm") writeFileSync(path.join(options.cwd, "package-lock.json"), "new json");
+      return { status: 0 };
+    } });
+    mkdirSync(path.join(m.root, "packages/lib"), { recursive: true });
+    writeFileSync(path.join(m.root, "packages/lib/package.json"), '{"dependencies":{"pkg":"1.0.0"}}');
+    for (const file of ["package.json", "agents/mongodbot/package.json", "agents/mongodbot/package-lock.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "local-only"]) {
+      writeFileSync(path.join(m.root, file), "{}");
+    }
+    const stageCandidate = () => m.effects.deps.stage([{ name: "pkg", from: "1.0.0", to: "1.0.1" }]);
+    if (failure) await assert.rejects(stageCandidate, /candidate failed/);
+    else {
+      const locks = await stageCandidate();
+      assert.deepEqual(locks, { pnpm: "new yaml", npm: "new json" });
+      assert.ok(commands[0].args.includes("--strict-peer-dependencies"));
+      assert.ok(commands[0].args.includes("--ignore-scripts"));
+      assert.deepEqual(commands.map((c) => c.cmd), ["pnpm", "npm", process.execPath]);
+      assert.match(commands[2].args.join(" "), /ChatGoogle/);
+      assert.match(commands[2].args.join(" "), /ChatAnthropic/);
+    }
+    assert.equal(existsSync(stage), false);
+    assert.equal(readFileSync(path.join(m.root, "pnpm-lock.yaml"), "utf8"), "{}");
+    assert.equal(readFileSync(path.join(m.agentDir, "package-lock.json"), "utf8"), "{}");
+  }
 });

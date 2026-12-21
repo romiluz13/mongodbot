@@ -6,7 +6,9 @@ const { tellFindings } = require("./findingsTell");
 const { localStamp } = require("./zoneTime");
 const { arrange, shortTitle, loadRecords, recordIgnored } = require("./learnedPing");
 const { readBlindSpots, blindSpotLine, readMemoryTrouble, memoryLine, memoryHeadline } = require("./blindSpots");
-const { readLastUpdate, greenLine, redLine } = require("./maintenanceLine");
+const { readLastUpdate, recordUpdateFacts, greenLine, redLine } = require("./maintenanceLine");
+const { readFollowUps, markFollowUpsTold } = require("./followUps");
+const { hasFix, readFixes } = require("./fixCards");
 const { SEVERITY_RANK, sizeText, isArray } = require("./gateShared");
 
 const STATE_ID = "brief";
@@ -55,6 +57,7 @@ function wholeDays(ms) {
 function openItemOf(finding, state, at) {
   return Object.assign(newItemOf(finding), {
     state,
+    told: toldThisEpisode(finding),
     ageDays: wholeDays(at - timeOf(finding.firstSeen)),
   });
 }
@@ -64,6 +67,34 @@ const OLDER_DAYS = 2;
 // An older finding that is not critical was told in full on earlier days, so it keeps one short line.
 function isOlder(finding, at) {
   return finding.severity !== "critical" && wholeDays(at - timeOf(finding.firstSeen)) >= OLDER_DAYS;
+}
+
+const REPEATS_SHOWN = 3;
+
+// Told often enough since it last changed, with no answer: it is counted, not named, so that it hides nothing newer.
+function isRepeated(finding) {
+  return finding.severity !== "critical" && finding.state === "open" && (finding.episodeTold || 0) >= REPEATS_SHOWN;
+}
+
+// A run that prepared nothing, or a card the check refused, is news in one brief; what waits for the owner stays in each.
+const FIX_NEWS_MS = DAY_MS + 2 * 60 * 60 * 1000;
+
+const FIX_ORDER = ["ready", "unchecked", "checking", "preparing", "failed", "refused", "available"];
+
+function showsFix(finding, state, fix, at) {
+  if (state !== "open" && state !== "acknowledged") return false;
+  if (["ready", "unchecked", "checking"].indexOf(fix.kind) !== -1) return true;
+  if (state !== "open") return false;
+  if (fix.kind === "available") return !toldThisEpisode(finding);
+  if (fix.kind === "refused") return at - new Date(fix.card.proposedAt).getTime() < FIX_NEWS_MS;
+  return (fix.kind === "preparing" || fix.kind === "failed") && at - finding.fixRun.at.getTime() < FIX_NEWS_MS;
+}
+
+// Whether the brief has yet to say where this fix stands: a run counts its findings as told before its card exists.
+function isFixNews(finding, fix, lastBriefAt) {
+  if (!toldThisEpisode(finding) || lastBriefAt === null) return true;
+  const since = fix.card ? fix.card.proposedAt : finding.fixRun && finding.fixRun.at;
+  return Boolean(since) && new Date(since).getTime() > lastBriefAt;
 }
 
 function resolvedItemOf(finding) {
@@ -80,10 +111,12 @@ function itemOfLine(line, make) {
   return Object.assign(make(line.item), { title: line.title, note: line.note });
 }
 
-function buildBrief(findings, resolved, lastBriefAt, at, records) {
+function buildBrief(findings, resolved, lastBriefAt, at, records, fixStates) {
   const critical = [];
+  const fixes = [];
   const fresh = [];
   const open = [];
+  const repeated = [];
   const isNew = {};
   let snoozedCount = 0;
   findings.forEach((finding) => {
@@ -91,19 +124,25 @@ function buildBrief(findings, resolved, lastBriefAt, at, records) {
     isNew[finding._id] = state === "open" && !toldThisEpisode(finding) && (lastBriefAt === null || timeOf(finding.firstSeen) > lastBriefAt);
     if (state === "snoozed") snoozedCount++;
     else if (state === "open" && finding.severity === "critical") critical.push(finding);
+    else if (hasFix(finding) && showsFix(finding, state, fixStates[finding._id], at)) fixes.push(finding);
     else if (isNew[finding._id]) fresh.push(finding);
+    else if (isRepeated(finding)) repeated.push(finding);
     else if (state === "open" || state === "acknowledged") open.push(finding);
   });
   const openItem = (finding) => openItemOf(finding, effectiveState(finding, at), at);
   const criticals = arrange(critical, records).map((line) =>
-    itemOfLine(line, (finding) => Object.assign(openItem(finding), { isNew: isNew[finding._id], told: toldThisEpisode(finding) }))
+    itemOfLine(line, (finding) => Object.assign(openItem(finding), { isNew: isNew[finding._id] }))
   );
   return {
     // Those not yet told first, so that what a too-long message leaves out is something already told.
     critical: criticals.filter((item) => !item.told).concat(criticals.filter((item) => item.told)),
+    fixes: arrange(fixes, records)
+      .map((line) => itemOfLine(line, (finding) => Object.assign(openItem(finding), { isNew: isNew[finding._id], fix: fixStates[finding._id], fixNews: isFixNews(finding, fixStates[finding._id], lastBriefAt) })))
+      .sort((a, b) => FIX_ORDER.indexOf(a.fix.kind) - FIX_ORDER.indexOf(b.fix.kind)),
     new: arrange(fresh, records).map((line) => itemOfLine(line, newItemOf)),
     open: unshownFirst(arrange(open.filter((finding) => !isOlder(finding, at)), records)).map((line) => itemOfLine(line, openItem)),
     older: unshownFirst(arrange(open.filter((finding) => isOlder(finding, at)), records)).map((line) => itemOfLine(line, openItem)),
+    repeated,
     resolved: resolved.slice().sort(byUrgency).map(resolvedItemOf),
     snoozedCount,
   };
@@ -135,12 +174,17 @@ function groupKeyOf(item) {
   return item.severity + "|" + seen.namespace.slice(0, seen.namespace.indexOf(".")) + "|" + seen.command + "|" + seen.app;
 }
 
+// Those the owner has not been told of come first, so that a group too long to name whole names each in turn.
+function namedFirst(items) {
+  return items.slice().sort((a, b) => Number(Boolean(a.told)) - Number(Boolean(b.told)) || (a.evidence.namespace < b.evidence.namespace ? -1 : 1));
+}
+
 function groupText(items) {
   const seen = items.map((item) => item.evidence);
   const medians = seen.map((e) => e.medianMs).sort((a, b) => a - b);
   const low = medians[0];
   const high = medians[medians.length - 1];
-  const names = seen.map((e) => e.namespace.slice(e.namespace.indexOf(".") + 1)).sort();
+  const names = seen.map((e) => e.namespace.slice(e.namespace.indexOf(".") + 1));
   const shown = names.slice(0, GROUP_NAMES).join(", ") + (names.length > GROUP_NAMES ? " and " + (names.length - GROUP_NAMES) + " more" : "");
   return (
     "Slow query pattern on " + items.length + " collections of " + seen[0].namespace.slice(0, seen[0].namespace.indexOf(".")) + ": " + seen[0].command + ", " +
@@ -165,11 +209,19 @@ function collapse(items, textOf, suffixOf, apart) {
     else if (groups[key]) groups[key].push(item);
     else order.push((groups[key] = [item]));
   });
+  let shareTold = Boolean(apart);
+  const share = (item) => {
+    const most = !shareTold && item.evidence && item.evidence.mostOf;
+    if (!most) return "";
+    shareTold = true;
+    return " That one call is " + most.count + " of the " + most.of + " slow queries logged on " + item.evidence.namespace.split(".")[0] + " (" + wholePercent((most.count * 100) / most.of) + ").";
+  };
   return order.map((group) => {
-    const ids = group.map((item) => item.id);
-    if (group.length === 1) return { text: withNote(joined(textOf(group[0]), suffixOf(group[0])), group[0]), ids };
+    if (group.length === 1) return { text: withNote(joined(textOf(group[0]), suffixOf(group[0])) + share(group[0]), group[0]), ids: [group[0].id] };
+    const named = namedFirst(group);
+    const ids = named.slice(0, GROUP_NAMES).map((item) => item.id);
     const oldest = group.slice().sort((a, b) => (b.ageDays || 0) - (a.ageDays || 0))[0];
-    return { text: withNote(groupText(group) + suffixOf(oldest), group[0]), ids };
+    return { text: withNote(groupText(named) + suffixOf(oldest) + share(group[0]), group[0]), ids };
   });
 }
 
@@ -188,8 +240,13 @@ function wholePercent(value) {
 const VITALS_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
 // The sweep's latest vitals, when they are fresh: the brief must not report yesterday's memory as this morning's.
+function recentCheck(stamp, at) {
+  const age = at - timeOf(stamp);
+  return stamp instanceof Date && age >= 0 && age < VITALS_MAX_AGE_MS;
+}
+
 function vitalsLine(vitals, at) {
-  if (!vitals || !(vitals.at instanceof Date) || at - vitals.at.getTime() >= VITALS_MAX_AGE_MS) return null;
+  if (!vitals || !recentCheck(vitals.at, at)) return null;
   const parts = [vitals.tier];
   if (typeof vitals.memoryPercent === "number") parts.push("memory " + wholePercent(vitals.memoryPercent));
   if (typeof vitals.projectedPercent === "number") parts.push("projected " + wholePercent(vitals.projectedPercent) + " at " + vitals.lowerTier);
@@ -206,7 +263,7 @@ function checkedLine(stored, at) {
   const items = [];
   CHECK_SOURCES.forEach((name) => {
     const entry = stored ? stored[name] : null;
-    if (!entry || !(entry.at instanceof Date) || at - entry.at.getTime() >= VITALS_MAX_AGE_MS || !isArray(entry.items)) return;
+    if (!entry || !recentCheck(entry.at, at) || !isArray(entry.items)) return;
     entry.items.forEach((item) => items.push(item.label + " " + item.value));
   });
   return items.length === 0 ? null : "Checked, found fine: " + items.join("; ");
@@ -248,11 +305,13 @@ function inWords(items) {
 const ALERTS_FRESH_MS = 60 * 60 * 1000;
 
 // What the last alert read says about now. Only a recent read that found none open lets the brief say all quiet.
-function alertsNow(state, at) {
+function alertsNow(state, at, config, blind) {
   if (!state) return { troubles: ["Atlas alerts have not been checked"], lines: [] };
-  // An unreadable check is already listed among the sources that could not be read; its last list is old.
-  if (state.unknown) return { troubles: [], lines: [] };
-  if (!(state.readAt instanceof Date) || at - state.readAt.getTime() > ALERTS_FRESH_MS || !isArray(state.open)) return { troubles: ["Atlas alerts are not current"], lines: [] };
+  const last = timeOf(state.readAt);
+  if (state.unknown || !last || last > at || at - last > ALERTS_FRESH_MS || !isArray(state.open)) {
+    const when = last && last <= at ? "last successful check " + localStamp(last, config) : "no reliable check time";
+    return { troubles: blind.some((spot) => spot.source === "Alerts") ? [] : ["Atlas alerts are not current"], lines: ["Atlas alerts: " + when + "."] };
+  }
   if (state.open.length === 0) return { troubles: [], lines: [] };
   const counts = {};
   state.open.forEach((alert) => (counts[alert.type] = (counts[alert.type] || 0) + 1));
@@ -270,11 +329,49 @@ function checksStopped(swept, config, at) {
   return { headline: "the database checks have not run since " + stamp, line: "Database checks: have not run since " + stamp + "." };
 }
 
+const EFFECT_CHARS = 300;
+
+// The card's own words, kept to one line: they are the agent's, and only the page shows the card whole.
+function effectOf(card) {
+  const text = String(card.expectedEffect || "").replace(/\s+/g, " ").trim();
+  return text.length > EFFECT_CHARS ? text.slice(0, EFFECT_CHARS - 3) + "..." : text;
+}
+
+const FIX_WORDS = {
+  ready: ["Fix ready", "It waits for your Approve or Reject on the chat page."],
+  unchecked: ["Fix not checked yet", "Its check did not finish: press Retry on the chat page."],
+  checking: ["Fix being checked", "Its card opens on the chat page when the check ends."],
+  preparing: ["Fix being prepared", "The card is not ready yet."],
+  failed: ["Fix not ready", "The run that prepares it did not finish. Ask me to prepare it."],
+  refused: ["Fix refused", "The reason is on the chat page."],
+  available: ["Fix available", "Ask me to prepare it."],
+};
+
+function fixLines(items) {
+  const lines = items.map((item) => {
+    const words = FIX_WORDS[item.fix.kind];
+    const effect = item.fix.kind === "ready" ? effectOf(item.fix.card) : "";
+    const sentences = [item.title, effect].filter(Boolean).map((text) => text.replace(/([^.])\.$/, "$1") + ".");
+    return { text: withNote(words[0] + ": " + sentences.concat(words[1]).join(" "), item), ids: [item.id] };
+  });
+  const more = lines.length - SECTION_LINES;
+  const news = lines.filter((line, i) => items[i].fixNews);
+  const kept = news.concat(lines.filter((line, i) => !items[i].fixNews)).slice(0, SECTION_LINES);
+  return more > 0 ? lines.filter((line) => kept.indexOf(line) !== -1).concat({ text: "And " + plural(more, "more finding") + " with a fix. Ask me for the open findings.", ids: [] }) : lines;
+}
+
+function repeatedLine(findings) {
+  const warnings = findings.filter((finding) => finding.severity === "warn").length;
+  return "Also still open: " + plural(findings.length, "finding") + " I have told you about at least " + REPEATS_SHOWN + " times" + (warnings > 0 ? " (" + plural(warnings, "warning") + ")" : "") + ". Ask me for the open findings to see " + (findings.length === 1 ? "it" : "them") + ".";
+}
+
 function describeBrief(config, parts, lastBriefAt, vitals, blind, at, checks, update, memory, localRunner, late, alerts, stopped) {
-  const quiet = parts.critical.length + parts.new.length + parts.open.length + parts.older.length + parts.resolved.length === 0;
+  const quiet = parts.critical.length + parts.followUps.length + parts.fixes.length + parts.repeated.length + parts.new.length + parts.open.length + parts.older.length + parts.resolved.length === 0;
   const since = lastBriefAt === null ? "" : " since " + localDate(lastBriefAt, config).toISOString().slice(0, 10);
   const red = Boolean(update) && update.outcome === "red";
   const troubles = alerts.troubles.slice();
+  const staleVitals = vitals && (!recentCheck(vitals.at, at) || blind.some((spot) => spot.source === "Cluster vitals"));
+  if (staleVitals) troubles.push("vitals are not current");
   if (stopped) troubles.push(stopped.headline);
   if (blind.length > 0) troubles.push(plural(blind.length, "source") + " could not be read");
   if (red) troubles.push("the weekly update failed");
@@ -285,16 +382,23 @@ function describeBrief(config, parts, lastBriefAt, vitals, blind, at, checks, up
   const critical = parts.critical.map((item) => "Critical, " + (item.isNew ? "new" : ageText(item.ageDays)) + ": " + item.title);
   const title = (item) => item.title;
   const outcome = (item) => ": " + resolutionText(item.resolution);
-  const sections = section("New", collapse(parts.new, title, () => "")).concat(
+  const sections = parts.followUps.slice(0, SECTION_LINES).map((row) => ({ text: row.text, ids: [row.id] })).concat(
+    fixLines(parts.fixes),
+    section("New", collapse(parts.new, title, () => "")),
     section("Still open", collapse(parts.open, title, (item) => ", " + ageText(item.ageDays))),
     section("Older, still open", collapse(parts.older, (item) => shortTitle(item.title), (item) => " (" + plural(item.ageDays, "day") + ")")),
+    parts.repeated.length > 0 ? [{ text: repeatedLine(parts.repeated), ids: [] }] : [],
     section("Resolved since yesterday", collapse(parts.resolved, title, outcome, outcome))
   );
   if (parts.snoozedCount > 0) sections.push({ text: "Snoozed: " + parts.snoozedCount, ids: [] });
   const trouble = alerts.lines.concat(stopped ? [stopped.line] : [], blind.map(blindSpotLine));
+  if (staleVitals) {
+    const last = timeOf(vitals.at);
+    trouble.push(last && last <= at ? "Vitals: last successful check " + localStamp(last, config) + "." : "Vitals: no reliable check time.");
+  }
   if (red) trouble.push(redLine(update, config, localRunner));
   if (memory) trouble.push(memoryLine(memory, config, localRunner));
-  const extras = [update && update.outcome === "green" ? greenLine(update, config) : null, vitalsLine(vitals, at), checkedLine(checks, at)].filter(Boolean);
+  const extras = [update && update.outcome === "green" ? greenLine(update, config, at) : null, staleVitals ? null : vitalsLine(vitals, at), checkedLine(checks, at)].filter(Boolean);
   const message = fitMessage(header, critical, sections, trouble, extras);
   // Only what the message holds was told: not what a section's cap or the message's length left out.
   const shownIds = sections.slice(0, message.sectionsShown).reduce((ids, line) => ids.concat(line.ids), parts.critical.slice(0, message.criticalShown).map((item) => item.id));
@@ -322,11 +426,12 @@ async function finishBrief(deps, config, day, queued) {
   const state = await collections.gateState.findOne({ _id: STATE_ID });
   if (state && state.lastBriefAt && localDate(timeOf(state.lastBriefAt), config).toISOString().slice(0, 10) === day) return;
   const shown = [];
-  for (const entry of queued.told || []) {
+  for (const entry of (queued.told || []).filter((item) => !item.followUp)) {
     const finding = await collections.findings.findOne({ _id: entry.id });
     if (finding && (finding.toldCount || 0) === entry.toldCount) shown.push(finding);
   }
   await markBriefed(deps, shown);
+  await markFollowUpsTold(collections, (queued.told || []).filter((entry) => entry.followUp).map((entry) => entry.id), timeOf(queued.createdAt));
   await collections.gateState.updateOne({ _id: STATE_ID }, { $set: { lastBriefAt: queued.createdAt } }, { upsert: true });
 }
 
@@ -369,24 +474,39 @@ async function runOnce(deps) {
   // Ignored is judged here, once a day, before the order is learned from the record.
   await recordIgnored(deps, all, at);
   const records = await loadRecords(collections);
-  const parts = buildBrief(all, resolved, lastBriefAt, at, records);
+  const { states: fixStates } = await readFixes(collections, all, at);
+  const parts = Object.assign(buildBrief(all, resolved, lastBriefAt, at, records, fixStates), { followUps: await readFollowUps(collections) });
   // The write comes first: a brief that never reached the outbox tells nothing and moves no clock.
   const vitals = await collections.gateState.findOne({ _id: "vitals" });
   const blind = await readBlindSpots(collections);
   const update = await readLastUpdate(collections);
+  await recordUpdateFacts(collections, update, config, at);
   const checks = await collections.gateState.findOne({ _id: "checks" });
   const memory = await readMemoryTrouble(collections, at);
-  const brief = describeBrief(config, parts, lastBriefAt, vitals, blind, at, checks, update, memory, deps.localRunner, deps.daily ? deps.daily.late : null, alertsNow(await collections.gateState.findOne({ _id: "alerts" }), at), checksStopped(await collections.gateState.findOne({ _id: "sweep" }), config, at));
+  const alertState = await collections.gateState.findOne({ _id: "alerts" });
+  const alerts = alertsNow(alertState, at, config, blind);
+  const cleared = alertState && alertState.overnightCleared;
+  const clearedAt = cleared && timeOf(cleared.at);
+  if (clearedAt && clearedAt > lastBriefAt && clearedAt > at - DAY_MS && clearedAt <= at) {
+    const line = plural(cleared.count, "alert") + " opened and cleared during quiet hours";
+    alerts.troubles.push("there was overnight activity");
+    alerts.lines.push("Overnight: " + line + ". No diagnosis ran.");
+  }
+  const brief = describeBrief(config, parts, lastBriefAt, vitals, blind, at, checks, update, memory, deps.localRunner, deps.daily ? deps.daily.late : null, alerts, checksStopped(await collections.gateState.findOne({ _id: "sweep" }), config, at));
   const listed = {};
   brief.shownIds.forEach((id) => {
     listed[id] = true;
   });
   const shown = all.concat(resolved).filter((finding) => listed[finding._id]);
-  await deps.emitNotice({ cause: "brief:" + day, text: brief.text, told: shown.map((finding) => ({ id: finding._id, toldCount: finding.toldCount || 0 })) });
+  const followed = parts.followUps.map((row) => row.id).filter((id) => listed[id]);
+  const told = shown.map((finding) => ({ id: finding._id, toldCount: finding.toldCount || 0 })).concat(followed.map((id) => ({ id, followUp: true })));
+  await deps.emitNotice({ cause: "brief:" + day, text: brief.text, told });
   await markBriefed(deps, shown);
+  await markFollowUpsTold(collections, followed, at);
   await collections.gateState.updateOne({ _id: STATE_ID }, { $set: { lastBriefAt: new Date(at) } }, { upsert: true });
-  const criticalNew = parts.critical.filter((item) => item.isNew).length;
-  const tick = { at: new Date(at), cause: "sent", newCount: parts.new.length + criticalNew, openCount: parts.open.length + parts.older.length + parts.critical.length - criticalNew, resolvedCount: parts.resolved.length };
+  const newCount = parts.new.length + parts.critical.concat(parts.fixes).filter((item) => item.isNew).length;
+  const openCount = parts.critical.length + parts.fixes.length + parts.new.length + parts.open.length + parts.older.length + parts.repeated.length - newCount;
+  const tick = { at: new Date(at), cause: "sent", newCount, openCount, resolvedCount: parts.resolved.length };
   if (flush) tick.flush = flush;
   await collections.briefTicks.insertOne(tick);
   return tick;

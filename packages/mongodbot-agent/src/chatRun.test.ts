@@ -29,7 +29,7 @@ import { AIMessage, HumanMessage, ToolMessage, type BaseMessage } from "@langcha
 import { createInputRedactor } from "@mongodb-js/atlas-agents-core";
 import { describe, expect, it, vi } from "vitest";
 
-import { RUN_KIND_LINES, finishesSession, prepareMongoDBotInput } from "./chatRun.js";
+import { RUN_KIND_LINES, SCHEDULED_KINDS, askedInOf, finishesSession, prepareMongoDBotInput } from "./chatRun.js";
 import { evidenceFromMessages, evidenceIdFor } from "./evidenceLedger.js";
 import { validateResult } from "./resultValidator.js";
 import { buildSystemPrompt } from "./systemMessage.js";
@@ -466,6 +466,7 @@ describe("finishesSession", () => {
   // unknown kind keep theirs, so a future kind must opt in.
   it.each([
     ["a watch run", { kind: "alert_delta", workId: "w1" }, true],
+    ["a run that prepares fix cards", { kind: "fix_cards", workId: "w1" }, true],
     ["a chat run", { kind: "chat", workId: "w1" }, false],
     ["a forwarded chat message, still a chat turn", { kind: "chat", forwarded: true }, false],
     ["a run with no kind, the runbook's smoke probe", {}, false],
@@ -621,6 +622,16 @@ describe("a findings_delta run", () => {
 
     expect(validateResult(answer([evidenceIdFor("call-9")]), view)).toMatchObject({ kind: "finding" });
     expect(validateResult(answer([]), view)).toMatchObject({ kind: "unavailable", claims: [] });
+  });
+
+  it("gives a run that prepares fix cards its task, as a scheduled run of its own kind", () => {
+    const content = String(run({ message, kind: "fix_cards", workId: "w1" }).content);
+
+    expect(content.startsWith("[scheduled watch run")).toBe(true);
+    expect(content.split("\n")[0]).toMatch(/propose_write once with create-index.*skip it.*End with a finding or unavailable\]$/);
+    expect(content.endsWith(`\n${message}`)).toBe(true);
+    expect(askedInOf({ kind: "fix_cards", workId: "w1" })).toEqual({ kind: "fix_cards", workId: "w1" });
+    expect(SCHEDULED_KINDS.has("fix_cards")).toBe(true);
   });
 
   it("leaves the alert watch run and the chat run exactly as they were", () => {

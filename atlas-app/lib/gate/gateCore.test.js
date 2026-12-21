@@ -1170,3 +1170,19 @@ test("with the runner's claims a replayed tick still does not claim, charge or s
   assert.strictEqual((await h.tick()).cause, "duplicate_claim");
   assert.strictEqual(h.startRunCalls.length, 1);
 });
+
+test("the gate keeps the overnight clearance count for the brief before and after the first daytime tick", async () => {
+  const h = harness({ alerts: [], config: QUIET });
+  const state = () => h.collections.gateState.docs.find((d) => d._id === "alerts");
+  h.clock.t = Date.parse("2026-11-21T21:00:00Z");
+  await h.tick();
+  h.clock.t = Date.parse("2026-11-21T23:00:00Z");
+  h.env.alerts.push(alert(ID_B));
+  await h.tick();
+  h.env.alerts = [];
+  for (const time of ["06:55", "07:00", "07:05"]) {
+    h.clock.t = Date.parse("2026-11-22T" + time + ":00Z");
+    await h.tick();
+    assert.strictEqual(state().overnightCleared.count, 1, time);
+  }
+});

@@ -4,6 +4,7 @@ const { normalizeConfig, isQuiet } = require("./gateCore");
 const { applyDetectorRun } = require("./findingsCore");
 const { recordFacts } = require("./gateShared");
 const { tellFindings } = require("./findingsTell");
+const { startFixRun } = require("./fixCards");
 const { READ_ONLY, OBSERVABILITY, blindSpot, recordBlindSpots } = require("./blindSpots");
 const { DETECTOR: DROP_INDEX, detectDropIndexes, describeDropIndexResolution } = require("./dropIndexDetector");
 const { DETECTOR: SUGGESTED_INDEX, detectSuggestedIndexes, describeSuggestedIndexResolution } = require("./suggestedIndexDetector");
@@ -79,7 +80,7 @@ async function runOnce(deps) {
   }
   const at = deps.now();
   const tick = { at: new Date(at), cause: "no_change", detectors: {} };
-  const toTell = [];
+  let toTell = [];
   let candidateCount = 0;
   let resolvedCount = 0;
   let readAny = false;
@@ -135,6 +136,14 @@ async function runOnce(deps) {
   if (readAny) {
     tick.candidateCount = candidateCount;
     tick.resolvedCount = resolvedCount;
+  }
+  // Only from what this run read: an older suggestion may be gone.
+  const fixes = tick.detectors[SUGGESTED_INDEX].status === "read" ? await startFixRun(deps, config, at) : null;
+  if (fixes) {
+    tick.fixes = { workId: fixes.workId, count: fixes.ids.length, cause: fixes.cause };
+    if (fixes.outcome) tick.fixes.outcome = fixes.outcome;
+    // Its result explains them, so they need no second run.
+    if (fixes.outcome === "started" || fixes.executionId) toTell = toTell.filter((finding) => fixes.ids.indexOf(finding._id) === -1);
   }
   if (toTell.length > 0) {
     if (isQuiet(at, config)) {

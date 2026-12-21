@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
+import { renameSync, rmSync, mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
@@ -88,6 +88,15 @@ test("skills.apply copies the same folders at the new commit, writes the manifes
   const skills = createSkills({ agentDir: agent, exec, cloneInto: async () => clone, now: () => new Date("2026-12-09T03:30:00Z") });
   assert.deepEqual(await skills.read(), { commit: OLD });
 
+  const candidate = { commit: NEW, date: "2026-12-01", subject: "change" };
+  assert.deepEqual((await skills.apply(candidate)).failed, ["added mongodb-mcp-setup"]);
+  renameSync(path.join(clone, "skills/mongodb-connection"), path.join(clone, "original"));
+  assert.deepEqual((await skills.apply(candidate)).failed, ["added mongodb-mcp-setup", "removed mongodb-connection"]);
+  rmSync(path.join(clone, "skills/mongodb-mcp-setup"), { recursive: true });
+  assert.deepEqual((await skills.apply(candidate)).failed, ["removed mongodb-connection"]);
+  assert.deepEqual(await skills.read(), { commit: OLD });
+  assert.equal(readFileSync(path.join(skillsDir, "mongodb-connection/SKILL.md"), "utf8"), "old connection\n");
+  renameSync(path.join(clone, "original"), path.join(clone, "skills/mongodb-connection"));
   await skills.apply({ commit: NEW, date: "2026-12-01T10:00:00Z", subject: "feat: new" });
 
   assert.equal(readFileSync(path.join(skillsDir, "mongodb-connection/references/a.md"), "utf8"), "a\n");

@@ -80,7 +80,7 @@ function shapeOf(attr) {
     prefix = "getMore of ";
   }
   const kind = firstKey(command);
-  if (!kind) return { label: "unknown command", stages: [] };
+  if (!kind) return { label: "unknown command", stages: [], asks: "" };
   const stages = [];
   if (kind === "aggregate" && isArray(command.pipeline)) {
     command.pipeline.forEach((stage) => {
@@ -90,7 +90,7 @@ function shapeOf(attr) {
   }
   const text = commandShape(command);
   const id = typeof attr.queryShapeHash === "string" ? attr.queryShapeHash.slice(0, 8).toLowerCase() : text ? shortHash(text) : "";
-  return { label: prefix + kind + (stages.length > 0 ? " " + stages[0] : "") + (id ? " shape " + id : ""), stages };
+  return { label: prefix + kind + (stages.length > 0 ? " " + stages[0] : "") + (id ? " shape " + id : ""), stages, asks: text };
 }
 
 // The Automation Agent names itself with a version and a git hash; a new release must not start a new pattern.
@@ -121,6 +121,7 @@ function parseEntry(entry) {
     returned: typeof attr.nreturned === "number" ? attr.nreturned : null,
     label: shape.label,
     stages: shape.stages,
+    asks: shape.asks,
     app: appOf(attr),
     ctx: log.ctx,
     opid: attr.opid,
@@ -131,7 +132,7 @@ function addLine(patterns, line, processId) {
   const key = line.ns + "|" + line.label + "|" + line.app;
   let pattern = patterns[key];
   if (!pattern) {
-    pattern = { key, namespace: line.ns, command: line.label, stages: line.stages, app: line.app, ms: [], docs: [], returned: [], slowest: null, first: null, last: null };
+    pattern = { key, namespace: line.ns, command: line.label, stages: line.stages, asks: line.asks, app: line.app, ms: [], docs: [], returned: [], slowest: null, first: null, last: null };
     patterns[key] = pattern;
   }
   const sample = { t: line.t, process: processId, ms: line.ms };
@@ -272,6 +273,23 @@ function summarize(pattern, config) {
   };
 }
 
+const SHARE_MIN_LINES = 20;
+const operationOf = (row) => row.evidence.command.replace(/ shape \w+$/, "");
+
+// The one call, whatever its collection or query shape, that makes up at least half of the database's slow query lines.
+function mostOf(rows) {
+  const of = sum(rows.map((row) => row.count));
+  if (of < SHARE_MIN_LINES) return null;
+  const counts = {};
+  rows.forEach((row) => {
+    const key = operationOf(row) + "|" + row.evidence.app;
+    counts[key] = counts[key] || { operation: operationOf(row), app: row.evidence.app, count: 0, of };
+    counts[key].count += row.count;
+  });
+  const first = Object.keys(counts).map((key) => counts[key]).sort((a, b) => b.count - a.count)[0];
+  return first.count * 2 >= of ? first : null;
+}
+
 // Raised: the top slowQueryTopN patterns by total time that reach slowQueryMinTotalMs, and any pattern with at least slowQueryP95MinLines lines whose p95 reaches slowQueryP95Ms.
 // Atlas sets the log's threshold itself (and does not support its managed threshold on Search clusters), so no fixed number is assumed here.
 // sustain holds every other pattern still in the log: a finding already raised for one stays open with these numbers, because only a pattern with no lines left is out of the log.
@@ -282,6 +300,8 @@ function detectSlowQueries(body, config) {
     .filter((pattern) => pattern.ms.length > 0)
     .map((pattern) => summarize(pattern, config))
     .sort((a, b) => b.totalMs - a.totalMs || (a.fingerprint < b.fingerprint ? -1 : 1));
+  const most = mostOf(rows);
+  if (most) rows.filter((row) => operationOf(row) === most.operation && row.evidence.app === most.app).forEach((row) => { row.evidence.mostOf = most; });
   const topIds = {};
   rows
     .filter((row) => row.totalMs >= config.slowQueryMinTotalMs)
@@ -298,7 +318,7 @@ function detectSlowQueries(body, config) {
   const unreadCount = sum(Object.keys(unread).map((namespace) => unread[namespace]));
   const partial = [held, unreadCount > 0 ? unreadCount + (unreadCount === 1 ? " line" : " lines") + " could not be read and may be of " + config.databaseName : null].filter(Boolean).join("; ");
   const resolution = (finding) => (unread[""] || unread[finding.evidence.namespace] ? null : describeSlowQueryResolution(finding, null, config));
-  return { complete: true, resolveAbsent: !held, resolution, candidates: rows.filter(raised).map(asCandidate), sustain: rows.filter((row) => !raised(row)).map(asCandidate), stats, facts: shapeLines(rows, partial) };
+  return { complete: true, resolveAbsent: !held, resolution, candidates: rows.filter(raised).map(asCandidate), sustain: rows.filter((row) => !raised(row)).map(asCandidate), stats, facts: shapeLines(rows, partial).concat(most ? "most of them are one call: " + most.operation + (most.app ? " (app " + most.app + ")" : "") + ", " + most.count + " of " + most.of + " slow queries on " + config.databaseName : []) };
 }
 
 const SHAPES_KEPT = 5;
@@ -331,4 +351,4 @@ function describeSlowQueryResolution(finding, at, config) {
   return { observed: since ? "not in the slow query log since " + since : "not in the slow query log in the last " + WINDOW_HOURS + " h" };
 }
 
-module.exports = { DETECTOR, readSlowQueries, detectSlowQueries, describeSlowQueryResolution };
+module.exports = { DETECTOR, median, sortedNumbers, readSlowQueries, detectSlowQueries, describeSlowQueryResolution };

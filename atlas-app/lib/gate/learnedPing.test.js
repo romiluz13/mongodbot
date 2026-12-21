@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert");
-const { kindOf, stanceOf, arrange, shortTitle, loadRecords, recordEvent, recordActed, recordIgnored, LEARN_MIN } = require("./learnedPing");
+const { kindOf, stanceOf, arrange, shortTitle, loadRecords, recordEvent, recordResolution, recordIgnored, LEARN_MIN } = require("./learnedPing");
 const { fakeCollection } = require("./testSupport");
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -41,13 +41,15 @@ const STANCES = [
   [{ ignored: 3 }, "quiet"],
   [{ snoozed: 3 }, "quiet"],
   [{ ignored: 2, snoozed: 1 }, "quiet"],
-  [{ ignored: 3, acted: 3 }, "neutral"],
+  [{ ignored: 3, acknowledged: 3 }, "neutral"],
   [{ ignored: 3, acknowledged: 1, acted: 1 }, "quiet"],
   [{ acted: 2 }, "neutral"],
-  [{ acted: 3 }, "valued"],
-  [{ acknowledged: 2, acted: 1 }, "valued"],
+  [{ acted: 3 }, "neutral"],
+  [{ resolved: 3 }, "neutral"],
+  [{ acknowledged: 3 }, "valued"],
+  [{ acknowledged: 2, acted: 1 }, "neutral"],
   [{ acted: 3, ignored: 4 }, "quiet"],
-  [{ acted: 4, ignored: 3 }, "valued"],
+  [{ acted: 4, ignored: 3 }, "quiet"],
 ];
 
 test("stance: three dismissals (ignored plus snoozed) that outnumber the responses make a kind quiet, three responses that outnumber the dismissals make it valued", () => {
@@ -56,7 +58,7 @@ test("stance: three dismissals (ignored plus snoozed) that outnumber the respons
   assert.strictEqual(stanceOf({ ignored: 3 }).reason, "you usually ignore this");
   assert.strictEqual(stanceOf({ snoozed: 3 }).reason, "you usually snooze this");
   assert.strictEqual(stanceOf({ ignored: 1, snoozed: 2 }).reason, "you usually snooze this");
-  assert.strictEqual(stanceOf({ acted: 3 }).reason, "you usually act on this");
+  assert.strictEqual(stanceOf({ acknowledged: 3 }).reason, "you usually acknowledge this");
 });
 
 function item(id, severity, firstSeenDaysAgo, title) {
@@ -83,25 +85,25 @@ test("without a record the order is severity, then first seen, then id, and no l
 });
 
 test("a kind the owner ignores three times is shortened, says why, and goes after the kinds he acts on and the unknown ones of the same severity", () => {
-  const records = { "quiet": { ignored: 3 }, "valued": { acted: 3 } };
+  const records = { "quiet": { ignored: 3 }, "valued": { acknowledged: 3 } };
   const items = [item("quiet:1", "warn", 5), item("plain:1", "warn", 4), item("valued:1", "warn", 1)];
   const lines = arrange(items, records);
   assert.deepStrictEqual(lines.map((line) => line.item._id), ["valued:1", "plain:1", "quiet:1"]);
-  assert.strictEqual(lines[0].text, "Title of valued:1. Fix: do the thing. (you usually act on this)");
+  assert.strictEqual(lines[0].text, "Title of valued:1. Fix: do the thing. (you usually acknowledge this)");
   assert.strictEqual(lines[1].text, "Title of plain:1. Fix: do the thing.");
   assert.strictEqual(lines[2].text, "Title of quiet:1 (you usually ignore this)");
   assert.strictEqual(lines.length, items.length, "no line is dropped");
 });
 
 test("a line that keeps its place says nothing: a valued kind already first, or a quiet kind with a short title already last", () => {
-  const lines = arrange([item("valued:1", "warn", 5, "Short"), item("quiet:1", "warn", 1, "Short")], { quiet: { ignored: 3 }, valued: { acted: 3 } });
+  const lines = arrange([item("valued:1", "warn", 5, "Short"), item("quiet:1", "warn", 1, "Short")], { quiet: { ignored: 3 }, valued: { acknowledged: 3 } });
   assert.deepStrictEqual(lines.map((line) => line.item._id), ["valued:1", "quiet:1"]);
   assert.deepStrictEqual(lines.map((line) => line.text), ["Short", "Short"]);
   assert.deepStrictEqual(lines.map((line) => line.note), [null, null]);
 });
 
 test("a critical finding is never placed below a non-critical one, never shortened, never hidden, whatever the record says", () => {
-  const records = { quiet: { ignored: 9 }, valued: { acted: 9 } };
+  const records = { quiet: { ignored: 9 }, valued: { acknowledged: 9 } };
   const items = [item("valued:1", "warn", 9), item("quiet:1", "critical", 1), item("quiet:2", "critical", 2), item("valued:2", "info", 9), item("quiet:3", "info", 1)];
   const lines = arrange(items, records);
   assert.deepStrictEqual(lines.map((line) => line.item.severity), ["critical", "critical", "warn", "info", "info"]);
@@ -113,7 +115,7 @@ test("a critical finding is never placed below a non-critical one, never shorten
 });
 
 test("an info kind the owner values is placed before an info kind he ignores, but never above a warn", () => {
-  const lines = arrange([item("quiet:1", "info", 9), item("valued:1", "info", 1), item("plain:1", "warn", 1)], { quiet: { ignored: 3 }, valued: { acted: 3 } });
+  const lines = arrange([item("quiet:1", "info", 9), item("valued:1", "info", 1), item("plain:1", "warn", 1)], { quiet: { ignored: 3 }, valued: { acknowledged: 3 } });
   assert.deepStrictEqual(lines.map((line) => line.item._id), ["plain:1", "valued:1", "quiet:1"]);
 });
 
@@ -133,12 +135,12 @@ test("recordEvent counts one event per call in the kind's own document, creating
   await recordEvent(collections, "slow_query", "ignored", AT + DAY);
   await recordEvent(collections, "slow_query", "snoozed", AT + 2 * DAY, 7);
   await recordEvent(collections, "slow_query", "acknowledged", AT + 3 * DAY);
-  await recordEvent(collections, "slow_query", "acted", AT + 4 * DAY);
+  await recordEvent(collections, "slow_query", "resolved", AT + 4 * DAY);
   assert.strictEqual(collection.docs.length, 1);
   const doc = collection.docs[0];
   assert.strictEqual(doc._id, "slow_query");
-  assert.deepStrictEqual([doc.ignored, doc.snoozed, doc.snoozedDays, doc.acknowledged, doc.acted], [2, 1, 7, 1, 1]);
-  assert.strictEqual(doc.lastEvent, "acted");
+  assert.deepStrictEqual([doc.ignored, doc.snoozed, doc.snoozedDays, doc.acknowledged, doc.resolved], [2, 1, 7, 1, 1]);
+  assert.strictEqual(doc.lastEvent, "resolved");
   assert.strictEqual(doc.lastAt.getTime(), AT + 4 * DAY);
   assert.strictEqual(doc.firstAt.getTime(), AT);
 });
@@ -167,12 +169,12 @@ test("recordIgnored counts a finding told three or more days ago and still open 
   assert.strictEqual(collections.pingRecord.docs[0].ignored, 1, "one episode counts once");
 });
 
-test("recordActed counts a resolution within three days of the last telling, but not one that came later, one never told, or one already counted as ignored", async () => {
+test("recordResolution counts a resolution within three days of the last telling, but not one that came later, one never told, or one already counted as ignored", async () => {
   const collections = { pingRecord: fakeCollection("pingRecord") };
-  await recordActed({ collections }, told({ lastToldAt: new Date(AT - 2 * DAY) }), AT);
-  assert.strictEqual(collections.pingRecord.docs[0].acted, 1);
-  await recordActed({ collections }, told({ lastToldAt: new Date(AT - 4 * DAY) }), AT);
-  await recordActed({ collections }, told({ firstToldAt: null, lastToldAt: null }), AT);
-  await recordActed({ collections }, told({ ignoredRecordedAt: new Date(AT - DAY) }), AT);
-  assert.strictEqual(collections.pingRecord.docs[0].acted, 1);
+  await recordResolution({ collections }, told({ lastToldAt: new Date(AT - 2 * DAY) }), AT);
+  assert.strictEqual(collections.pingRecord.docs[0].resolved, 1);
+  await recordResolution({ collections }, told({ lastToldAt: new Date(AT - 4 * DAY) }), AT);
+  await recordResolution({ collections }, told({ firstToldAt: null, lastToldAt: null }), AT);
+  await recordResolution({ collections }, told({ ignoredRecordedAt: new Date(AT - DAY) }), AT);
+  assert.strictEqual(collections.pingRecord.docs[0].resolved, 1);
 });

@@ -535,3 +535,18 @@ test("pipelines that only share their first stage are not one shape", async () =
   const { detected } = await candidatesOf({ rows });
   assert.deepStrictEqual(detected.candidates, []);
 });
+
+test("one call that makes up at least half of a database's slow queries is named with its share, in the facts and on its findings only", async () => {
+  const { read, detected } = await candidatesOf();
+  const all = read.body.patterns.reduce((sum, pattern) => sum + pattern.ms.length, 0);
+  const share = { operation: "aggregate $listSearchIndexes", app: "shopcluster", count: 867, of: all };
+  detected.candidates.forEach((c) => assert.deepStrictEqual(c.evidence.mostOf, /listSearch/.test(c.fingerprint) ? share : undefined, c.fingerprint));
+  assert.ok(detected.facts.includes("most of them are one call: aggregate $listSearchIndexes (app shopcluster), 867 of " + all + " slow queries on shopdb"), detected.facts.join("\n"));
+});
+
+test("no call is named as most of the slow queries when there are few of them or none reaches half", async () => {
+  const few = await candidatesOf({ rows: reads([1, 2, 3].map((n) => ({ filter: { a: n } }))) });
+  assert.strictEqual(few.detected.candidates[0].evidence.mostOf, undefined);
+  const spread = await candidatesOf({ rows: ["find", "update", "delete"].flatMap((command) => Array.from({ length: 10 }, (_, i) => Object.assign(reads([{ filter: { a: 1 } }])[0], { command, t: "2026-11-29T05:" + (10 + i) + ":00.000+00:00" }))) });
+  assert.strictEqual(spread.detected.candidates.some((c) => c.evidence.mostOf), false);
+});

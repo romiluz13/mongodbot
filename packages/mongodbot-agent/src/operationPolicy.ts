@@ -402,7 +402,7 @@ const KEPT_READ = "mongodbotRead";
 function structuredContentOf(result: ToolMessage): Record<string, unknown> | undefined {
   const text = textOf(result.content);
   const body = parseJson(untrustedBodyOf(text) ?? text);
-  const read = isRecord(body) ? body["structuredContent"] : undefined;
+  const read = isRecord(body) && body["isError"] !== true ? body["structuredContent"] : undefined;
   return isRecord(read) ? read : undefined;
 }
 
@@ -420,7 +420,7 @@ function keepRead(tool: string, result: unknown): void {
   if (tool === INDEXES_TOOL) {
     const indexes = read["classicIndexes"];
     if (!Array.isArray(indexes)) return;
-    result.additional_kwargs[KEPT_READ] = { classicIndexes: indexes.some((index) => isRecord(index) && index["name"] === "_id_") ? [{ name: "_id_" }] : [] };
+    result.additional_kwargs[KEPT_READ] = { classicIndexes: indexes.map((index) => (isRecord(index) ? { name: index["name"], key: index["key"] } : {})) };
     return;
   }
   const explained = read["explainResult"];
@@ -438,8 +438,39 @@ function* readsOf(answered: readonly BaseMessage[], database: unknown, collectio
     if (result === undefined) continue;
     const kept: unknown = result.additional_kwargs?.[KEPT_READ];
     const read = result.status === "error" ? undefined : (kept ?? structuredContentOf(result));
-    yield { tool: call.name, args, failed: result.status === "error", read: isRecord(read) ? read : undefined };
+    yield { tool: call.name, args, result, failed: result.status === "error", read: isRecord(read) ? read : undefined };
   }
+}
+
+function indexProposalViolation(input: unknown, answered: readonly BaseMessage[]): OperationViolation | undefined {
+  const args = parseJson(input);
+  if (!isRecord(args) || typeof args["collection"] !== "string" || typeof args["database"] !== "string") return deny("Name the database and collection for create-index.");
+  const definitions = args["definition"];
+  if (!Array.isArray(definitions) || !definitions.length) return deny("Give the ordered index definition for create-index.");
+  if (definitions.every((definition) => isRecord(definition) && (definition["type"] === "search" || definition["type"] === "vectorSearch"))) return undefined;
+  const latest = [...readsOf(answered, args["database"], args["collection"])].filter(({ tool }) => tool === INDEXES_TOOL).at(-1);
+  const indexes = latest?.read?.["classicIndexes"];
+  const missing = "No card recorded. I could not verify existing indexes. Call mongodb__collection_indexes for this database and collection in this turn and wait for a complete result before proposing create-index.";
+  if (!Array.isArray(indexes)) return deny(missing);
+  const existing = new Map<string, string>();
+  for (const index of indexes) {
+    if (!isRecord(index) || typeof index["name"] !== "string" || !index["name"] || !isRecord(index["key"]) || !Object.keys(index["key"]).length) return deny(missing);
+    existing.set(JSON.stringify(index["key"]), index["name"]);
+  }
+  for (const definition of definitions) {
+    if (!isRecord(definition)) return deny("No card recorded. Give an index definition.");
+    if (definition["type"] === "search" || definition["type"] === "vectorSearch") continue;
+    const keys = definition["keys"];
+    if (!isRecord(keys) || !Object.keys(keys).length) return deny("No card recorded. Give the ordered keys for this classic index.");
+    const fields = Object.keys(keys);
+    // JavaScript enumerates array-index properties first, regardless of their order in the original JSON.
+    if (fields.length > 1 && fields.some((field) => String(Number(field) >>> 0) === field && Number(field) < 4294967295)) {
+      return deny("No card recorded. I cannot verify the order of numeric field names in a compound index.");
+    }
+    const name = existing.get(JSON.stringify(keys));
+    if (name) return deny("No card recorded. Index " + JSON.stringify(name) + " already has the same ordered keys. Check its options before assuming equivalent coverage.");
+  }
+  return undefined;
 }
 
 // MongoDB creates no _id index for a time series collection, and a standard view's general indexes cannot be listed
@@ -1025,9 +1056,13 @@ export function findOperationViolation({
   if (name === CLUSTER_METRICS_TOOL && !fromOwnerChat) {
     return deny(`${name}: only ${owner.possessive} own chat may ask for live metrics. A scheduled run has the vitals findings.`);
   }
-  if (name === PROPOSE_WRITE_TOOL && !fromOwnerChat) {
+  if (name === PROPOSE_WRITE_TOOL) {
     const args = parseJson(toolCall.args);
     const proposed = isRecord(args) && typeof args["tool"] === "string" ? canonicalWriteTool(args["tool"]) : undefined;
+    if (proposed === "create-index" && isRecord(args)) {
+      return indexProposalViolation(args["arguments"], callsBefore(messages, toolCall.id).answered);
+    }
+    if (fromOwnerChat) return undefined;
     if (proposed !== undefined && NAMED_BY_OWNER_TOOLS.has(proposed)) {
       const why = GATED_WRITE_TOOLS.has(proposed) ? "spends money or changes the cluster" : proposed === "update-many" ? "changes data" : "removes or moves data";
       return deny(`${name}: only ${owner.name} can ask for ${proposed}, because it ${why}, and it runs only when ${owner.possessive} own chat message is nothing but: ${NAMED_BY_OWNER_TOOLS.get(proposed)}. Report what you found, what you would propose and that line with the real names.`);

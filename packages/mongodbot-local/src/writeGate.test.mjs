@@ -832,6 +832,7 @@ test("a card's request is read once, and stays when the page asks again", async 
 test("a watch run's proposal says no message asked for it, and one that cannot be linked says so", async () => {
   const watch = await requestOf([], proposal({ askedIn: { kind: "findings_delta" } }));
   assert.deepStrictEqual(watch, { note: "Proposed during a scheduled watch run. No message of yours asked for it." });
+  assert.deepStrictEqual(await requestOf([], proposal({ askedIn: { kind: "fix_cards" } })), watch);
   const unlinked = { note: "This proposal could not be linked to a message of yours." };
   assert.deepStrictEqual(await requestOf([said(5, "x")], proposal()), unlinked);
   assert.deepStrictEqual(await requestOf([said(5, "x")], asked("work-chat-99")), UNVERIFIED_LINK);
@@ -2219,4 +2220,17 @@ test("a writes-off file is the reason the runner gives, also when the sign-in it
   assert.strictEqual(guardWrites(gate(null), { now: async () => null, shown: () => null }).off, null);
   assert.strictEqual(guardWrites(gate("the write credential is the agent's own"), { now: async () => null, shown: () => null }).off, "the write credential is the agent's own");
   for (const inner of [null, "no ATLAS_MCP_WRITE_CLIENT_ID/SECRET"]) assert.strictEqual(guardWrites(gate(inner), { now: async () => "x", shown: () => "A container mounts the checkout." }).off, "Writes are off. A container mounts the checkout.");
+});
+
+test("a built index says it will be followed up, and only one the follow-up covers does", async () => {
+  const built = async (args, ok = true) => {
+    const ctx = setup({ seed: [proposal({ tool: "create-index", arguments: args, target: { ...TARGET, database: args.database }, expectedEffect: "Speeds up a lookup" })], execute: async () => ({ ok, text: "Index result" }) });
+    const done = await ctx.gate.approve("w-1", await toAwaiting(ctx));
+    return done.view.result;
+  };
+  const classic = { database: "shopdb", collection: "orders", definition: [{ type: "classic", keys: { a: 1 } }] };
+  assert.strictEqual(await built(classic), "MongoDBot will compare the slow queries on this collection for 24 hours before and after, and tell you in a morning brief.\nIndex result");
+  assert.strictEqual(await built(classic, false), "Index result");
+  assert.strictEqual(await built({ ...classic, database: "mongodbot_scratch" }), "Index result");
+  assert.strictEqual(await built({ ...classic, definition: [{ type: "search", definition: {} }] }), "Index result");
 });

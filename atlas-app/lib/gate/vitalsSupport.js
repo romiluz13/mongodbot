@@ -72,9 +72,9 @@ function processesBody(pings) {
   return { links: [], results, totalCount: results.length };
 }
 
-function measurementsBody(processId, names, valuesByName, partitionName) {
+function measurementsBody(processId, names, valuesByName, partitionName, end = Date.parse("2026-11-27T12:00:00Z")) {
   const body = {
-    end: "2026-11-27T12:00:00Z",
+    end: new Date(end).toISOString(),
     granularity: "PT5M",
     groupId: GROUP_ID,
     hostId: processId,
@@ -86,11 +86,11 @@ function measurementsBody(processId, names, valuesByName, partitionName) {
       return {
         name,
         units: UNITS[name],
-        dataPoints: values.map((value, i) => ({ timestamp: new Date(Date.parse("2026-11-27T12:00:00Z") - (values.length - 1 - i) * 300000).toISOString(), value })),
+        dataPoints: values.map((value, i) => ({ timestamp: new Date(end - (values.length - 1 - i) * 300000).toISOString(), value })),
       };
     }),
     processId,
-    start: "2026-11-27T08:00:00Z",
+    start: new Date(end - 14400000).toISOString(),
   };
   if (partitionName) body.partitionName = partitionName;
   return body;
@@ -98,7 +98,7 @@ function measurementsBody(processId, names, valuesByName, partitionName) {
 
 // A reader with the five vitals operations. env.cluster and env.processes are the bodies, env.values[processId] overrides LIVE_VALUES per name,
 // env.failure[operationName] makes that operation answer a failure, and env.unit[name] changes a unit. env.calls records each call.
-function vitalsReader(env) {
+function vitalsReader(env, clock = {}) {
   const calls = [];
   env.calls = calls;
   const failed = (operation) => (env.failure && env.failure[operation] ? clone(env.failure[operation]) : null);
@@ -126,12 +126,12 @@ function vitalsReader(env) {
       if (notOnPrimary || params.metrics.some((name) => !UNITS[name] || name === "DISK_PARTITION_SPACE_PERCENT_USED")) {
         return { ok: false, kind: "invalid_metric", status: 400, detail: "Invalid measurement name" };
       }
-      return { ok: true, body: withUnits(measurementsBody(params.processId, params.metrics, valuesOf(params.processId))) };
+      return { ok: true, body: withUnits(measurementsBody(params.processId, params.metrics, valuesOf(params.processId), undefined, clock.t)) };
     },
     async getProcessDiskMeasurements(params) {
       calls.push(Object.assign({ operation: "getProcessDiskMeasurements" }, clone(params)));
       if (failed("getProcessDiskMeasurements")) return failed("getProcessDiskMeasurements");
-      return { ok: true, body: withUnits(measurementsBody(params.processId, params.metrics, valuesOf(params.processId), params.partitionName)) };
+      return { ok: true, body: withUnits(measurementsBody(params.processId, params.metrics, valuesOf(params.processId), params.partitionName, clock.t)) };
     },
   };
 }

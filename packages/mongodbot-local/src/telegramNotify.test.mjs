@@ -411,3 +411,22 @@ test("what the chat page was told before the confirmation does not claim after i
   assert.match(shown, /local:confirm-telegram/);
   assert.doesNotMatch(shown, /not confirmed|nothing (else )?is sent/i);
 });
+
+test("notices distinguish a service outage from a decision and point to private review", () => {
+  for (const line of [LINES.stack_down, LINES.runner_down]) assert.match(line, /Urgent.*host/);
+  assert.match(LINES.approve, /Review.*pending.*private chat page.*cannot approve/i);
+  for (const line of Object.values(LINES)) assert.doesNotMatch(line, /https?:|ssh |localhost|[?&]key=/i);
+});
+
+test("a runner-created capacity interruption gets one fixed urgent line even after restart", async (t) => {
+  const env = setup(t);
+  await env.start();
+  const id = "notice:critical_capacity:disk:1820000000000";
+  env.notify.observe("sweep", ...made("outbox", id));
+  const later = env.open();
+  later.observe("deliver", ...sent(id));
+  later.observe("deliver", ...sent(id));
+  later.observe("deliver", ...sent("notice:critical_capacity:connections:1820000000000"));
+  await later.flush();
+  assert.deepStrictEqual(env.texts(), ["MongoDBot: Urgent. Check capacity in Atlas now."]);
+});

@@ -1626,3 +1626,33 @@ test("the foot's two columns are the narrow pair only where Approve's room stand
   await confirm.press(confirm.approve());
   assert.strictEqual(split(confirm), 0, "the second confirmation keeps the wide first column its number needs");
 });
+
+test("before the first message the owner sees what survives restart and where copies may remain", () => {
+  assert.doesNotMatch(PAGE_HTML, /History clears when/);
+  assert.match(PAGE_HTML, /500 messages.*restart/);
+  assert.match(PAGE_HTML, /provider.*copies/i);
+  assert.match(PAGE_HTML, /never paste secrets/i);
+});
+
+test("a new owner gets first questions that fill the message box, and nothing is sent until they send it", () => {
+  const page = loadPage();
+  const asks = page.el("asks").children;
+  assert.deepEqual(asks.map((ask) => ask.textContent), ["How is my cluster doing right now?", "Which slow query should I fix first, and why?", "What do you check, and what can you not read?"]);
+  asks[1].listeners.click[0]({});
+  assert.equal(page.el("text").value, "Which slow query should I fix first, and why?");
+  assert.equal(page.document.activeElement, page.el("text"));
+  assert.equal(page.el("send").disabled, false);
+  asks[0].listeners.click[0]({});
+  assert.equal(page.el("text").value, "How is my cluster doing right now?");
+  page.el("text").value = "my own words";
+  asks[2].listeners.click[0]({});
+  assert.equal(page.el("text").value, "my own words", "a question never replaces what the owner typed");
+  assert.deepEqual(page.posts, []);
+});
+
+test("the chat page discloses the active exception to quiet hours", () => {
+  const page = loadPage();
+  const config = { quietHours: { start: "22:00", end: "07:00" } };
+  assert.doesNotMatch(page.activity(tick({}), config).quiet, /except/);
+  assert.match(page.activity(tick({}), { ...config, interruptCriticalCapacity: true }).quiet, /except sustained critical disk or connection usage/);
+});

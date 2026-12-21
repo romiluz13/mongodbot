@@ -12,6 +12,8 @@ exports = async function() {
     gateState: db.collection("gateState"),
     sweepTicks: db.collection("sweepTicks"),
     work: db.collection("work"),
+    writeApprovals: db.collection("write_approvals"),
+    followUps: db.collection("follow_ups"),
   };
   const outbox = db.collection("outbox");
 

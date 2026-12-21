@@ -2,7 +2,9 @@
 
 ![A small watchkeeper robot with a lantern sits under three glowing towers of documents. Copies travel from the middle tower to the other two, and stars above draw a leaf.](site/src/assets/hero.jpg)
 
-**It watches your Atlas project while you sleep.** A 7 a.m. Atlas brief: what changed, what is missing, and what needs your OK.
+**Your always-on MongoDB engineer.**
+
+Run MongoDBot on a machine you keep on. By default it checks open Atlas alerts every five minutes and cluster vitals every half hour. New alerts and findings wait during quiet hours (22:00 to 07:00). At 07:00 you get a brief covering what changed, what’s missing and what needs your approval.
 
 It watches your Atlas project and changes nothing in it until you approve.
 
@@ -46,10 +48,11 @@ Scheduled checks, a 07:00 morning brief and quiet hours. Checks run on your mach
 | at minutes 2 and 32 | Atlas events, cluster vitals, backups, node checks, bursts of failed logins, Atlas secrets about to expire |
 | 06:45 in your zone | suggested and unused indexes, slow queries, query shapes, alert settings, IP access list, database users, database sizes |
 | 07:00 in your zone | a morning brief, including the Atlas alerts still open and what it could not read and why |
+| a day after you approve an index | whether slow queries on the index's first field became fewer, told in the next morning brief |
 | hourly | a message if the 5-minute check has stopped while the runner is still running |
 | every minute | your chat messages |
 
-New alerts and findings wait during quiet hours (22:00 to 07:00 by default). A message you send on the chat page is handed to the runner at once. [What scheduled checks are offered and what it does with its reads](docs/operating.md#what-it-does-with-some-of-its-reads).
+New alerts and findings wait during quiet hours (22:00 to 07:00 by default). You can opt in to short notices for sustained critical disk or connection usage during setup. A message you send on the chat page is handed to the runner at once. [What scheduled checks are offered and what it does with its reads](docs/operating.md#what-it-does-with-some-of-its-reads).
 
 > **Limit:** your machine must stay on: nothing is checked while it sleeps or the runner is stopped.
 
@@ -142,13 +145,14 @@ pnpm install
 pnpm run onboard
 ```
 
-Or tell your coding agent *set up MongoDBot*: it follows [AGENTS.md](AGENTS.md#set-mongodbot-up-for-someone). `pnpm run doctor` says at any time what is wrong, with one fix for each. [What the guided way holds to](docs/setup.md#the-guided-way).
+Or tell your coding agent *set up MongoDBot*: it follows [AGENTS.md](AGENTS.md#set-mongodbot-up-for-someone). `pnpm run doctor` says at any time what is wrong, with one fix for each, including that nothing is being watched. A mistyped answer is put right by running `pnpm run onboard` again. [What the guided way holds to](docs/setup.md#the-guided-way).
 
-Plan on creating two Atlas credentials (three if you want approved writes, and usually a fourth for the two removals) and two API keys before the first answer. Have these ready:
+Plan on creating two Atlas credentials (three if you want approved writes, and usually a fourth for the two removals) and a model API key before the first answer. Guided setup does not ask for the removal one: it is optional and [added by hand](docs/owner-acts.md#create-the-removal-credential). Have these ready:
 
 - Docker with Compose v2 (on Linux or WSL, Podman also works), Python 3.11 or later, Node.js 24.22.3 or later and 10.18.1, pnpm 12.30.1, the [`agentengine` CLI](https://www.mongodb.com/docs/agentengine/build/install-authenticate/) 0.1.130 or later and the Atlas CLI 1.58 or later
 - An Atlas account with an Agent Engine organization or project (Public Preview), and Project Owner on the watched project to create its credentials
-- An Anthropic or a Gemini API key (one is enough) and a Voyage AI API key; the other model key is optional ([configuration](docs/configuration.md#the-two-model-keys))
+- An Anthropic or a Gemini API key (one is enough; [configuration](docs/configuration.md#the-two-model-keys)). A Voyage AI API key is optional: without one there is no long-term memory
+- On Apple Silicon, Rosetta, for Node.js 10.18.1
 - A dedicated cluster (M10 or larger) for index advice
 
 <a name="the-atlas-mcp-configuration"></a>

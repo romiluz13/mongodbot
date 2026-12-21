@@ -25,6 +25,7 @@ export const HELD = {
   "@langchain/core": BAND_EVIDENCE,
   "@langchain/anthropic": BAND_EVIDENCE,
   "@langchain/openai": BAND_EVIDENCE,
+  "@langchain/google": BAND_EVIDENCE,
   "@langchain/google-genai": BAND_EVIDENCE,
   "@opentelemetry/api": BAND_EVIDENCE,
   "@opentelemetry/core": "core 3.1.2 under exporter-trace-otlp-proto 0.205.0 failed a span export on 2026-12-05 with \"Cannot read properties of undefined (reading 'now')\", and agent-engine-runner-shared 0.11.17 requires core ^2.0.0 with that exporter; the hold also stops newer 2.x releases, so move those by hand; lift when runner-shared takes core 3",
@@ -244,16 +245,20 @@ async function applyAll(effects, plan, live, step, pin) {
       throw new StepFailed(name, messageOf(err));
     }
   };
-  const packages = plan.deps.filter((dep) => dep.kind !== "action");
+  const { packages } = step;
   const actions = plan.deps.filter((dep) => dep.kind === "action");
   await run("deps", async () => packages.length && effects.deps.apply(packages));
   await run("actions", async () => actions.length && effects.actions.apply(actions));
   await run("skills", async () => {
-    if (plan.skills) await effects.skills.apply({ commit: plan.skills.to, date: plan.skills.date, subject: plan.skills.subject });
+    if (!plan.skills) return;
+    const { to: commit, date, subject } = plan.skills;
+    const inventory = await effects.skills.apply({ commit, date, subject });
+    if (inventory?.ok === false) holdSkills(effects, plan, inventory);
   });
+  if (!hasApplicableChange(plan)) return null;
   await run("catalogue", async () => plan.catalogue && effects.catalogue.apply(live));
   await run("tool-skill", async () => effects.catalogue.regenerateSkill());
-  await run("install", async () => effects.steps.install({ frozen: false }));
+  await run("install", async () => effects.steps.install({ locks: step.locks }));
   await run("build", async () => effects.steps.build());
   let review = null;
   await run("skill-review", async () => plan.skills && (review = await effects.skills.review()));
@@ -277,7 +282,7 @@ async function applyAll(effects, plan, live, step, pin) {
 
 // The brief shows only the first few entries that need the owner, so a held skill update goes in front of them.
 function holdSkills(effects, plan, review) {
-  const entry = { name: "agent skills", from: plan.skills.from.slice(0, 7), to: plan.skills.to.slice(0, 7), reason: "held: its skill check failed, review it in vendoredAgentSkills.test.ts" };
+  const entry = { name: "agent skills", from: plan.skills.from.slice(0, 7), to: plan.skills.to.slice(0, 7), reason: review.reason ?? "held: its skill check failed, review it in vendoredAgentSkills.test.ts" };
   plan.held.push({ ...entry, failed: review.failed.slice(0, 5) });
   plan.clis.unshift({ ...entry, mode: "manual", kind: "notice" });
   plan.skills = null;
@@ -289,7 +294,7 @@ function holdSkills(effects, plan, review) {
 // anything was applied.
 async function applyHoldingSkills(effects, plan, live, handle, step, pin) {
   const refused = await applyAll(effects, plan, live, step, pin);
-  if (!refused) return true;
+  if (!refused) return hasApplicableChange(plan);
   step.current = "restore";
   await effects.store.restore(handle);
   holdSkills(effects, plan, refused);
@@ -298,7 +303,7 @@ async function applyHoldingSkills(effects, plan, live, handle, step, pin) {
     return true;
   }
   step.current = "install";
-  await effects.steps.install({ frozen: true });
+  await effects.steps.install({});
   step.current = "build";
   await effects.steps.build();
   return false;
@@ -312,7 +317,7 @@ async function rollBack(effects, handle, pin) {
   };
   try {
     await run("restore", async () => effects.store.restore(handle));
-    await run("install", async () => effects.steps.install({ frozen: true }));
+    await run("install", async () => effects.steps.install({}));
     await run("build", async () => effects.steps.build());
     if (pin.moved) await run("pin", async () => effects.pin.move());
     let since;
@@ -368,12 +373,28 @@ async function change(effects, dryRun, run, built, finish, where) {
   const short = await memoryShortfall(effects);
   if (short) return finish({ outcome: "red", failedStep: "memory", reason: short, versionsAfter: run.versionsBefore, applied: false });
 
+  let packages = plan.deps.filter((dep) => dep.kind !== "action");
+  where.failedStep = "stage";
+  let locks = null;
+  if (packages.length) {
+    try {
+      locks = await effects.deps.stage(packages);
+    } catch (err) {
+      if (!plan.skills && !plan.catalogue) throw err;
+      const reason = "package staging failed, kept installed versions";
+      effects.log(reason + ": " + messageOf(err));
+      plan.held.unshift(...packages.map((dep) => ({ ...dep, reason })));
+      plan.deps = plan.deps.filter((dep) => dep.kind === "action");
+      packages = [];
+    }
+  }
   const autoClis = plan.clis.filter((cli) => cli.mode === "auto").map((cli) => cli.name);
   // A pin that already differed from the checkout is the owner's to accept, not this run's.
+  where.failedStep = "pin";
   const pin = { mayMove: Boolean(plan.catalogue) && (await effects.pin.current()), moved: false };
   where.failedStep = "backup";
   const handle = await effects.store.backup({ binaries: autoClis });
-  const step = { current: "deps" };
+  const step = { current: "deps", packages, locks };
   let applied;
   try {
     applied = await applyHoldingSkills(effects, plan, live, handle, step, pin);

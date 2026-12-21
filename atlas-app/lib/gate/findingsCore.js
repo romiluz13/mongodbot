@@ -1,7 +1,7 @@
 "use strict";
 
 const { SEVERITY_RANK } = require("./gateShared");
-const { kindOf, recordActed } = require("./learnedPing");
+const { kindOf, recordResolution } = require("./learnedPing");
 
 // An info finding waits for the daily brief; only warn and critical are told as soon as they open or reopen.
 function tellsOnOpen(severity) {
@@ -31,6 +31,7 @@ async function applyDetectorRun(deps, run) {
   for (const candidate of run.candidates) {
     const existing = await findings.findOne({ _id: candidate.fingerprint });
     if (existing && partial && existing.state !== "resolved") continue;
+    if (existing && existing.state !== "resolved" && candidate.partialCoverage && SEVERITY_RANK[candidate.severity] < SEVERITY_RANK[existing.severity]) continue;
     if (!existing) {
       await findings.insertOne({
         _id: candidate.fingerprint,
@@ -46,6 +47,7 @@ async function applyDetectorRun(deps, run) {
         respondedAt: null,
         ignoredRecordedAt: null,
         toldCount: 0,
+        episodeTold: 0,
         evidence: candidate.evidence,
         title: candidate.title,
         resolvedAt: null,
@@ -61,19 +63,20 @@ async function applyDetectorRun(deps, run) {
         title: candidate.title,
         kind: kindOf({ detector: run.detector, _id: candidate.fingerprint }),
       };
+      if (candidate.severity === "critical" && (existing.severity !== "critical" || existing.state === "resolved")) set.criticalSince = at;
       if (existing.state === "resolved") {
-        Object.assign(set, { state: "open", firstSeen: at, resolvedAt: null, resolution: null, tellPending: tellsOnOpen(candidate.severity), firstToldAt: null, respondedAt: null, ignoredRecordedAt: null });
-      } else if (candidate.reopensWorse && (existing.state === "acknowledged" || existing.state === "snoozed") && SEVERITY_RANK[candidate.severity] > SEVERITY_RANK[existing.severity]) {
+        Object.assign(set, { state: "open", firstSeen: at, resolvedAt: null, resolution: null, tellPending: tellsOnOpen(candidate.severity), firstToldAt: null, respondedAt: null, ignoredRecordedAt: null, episodeTold: 0, fixRun: null });
+      } else if ((candidate.reopensWorse || candidate.severity === "critical") && (existing.state === "acknowledged" || existing.state === "snoozed") && SEVERITY_RANK[candidate.severity] > SEVERITY_RANK[existing.severity]) {
         // The owner set aside a warning, not what it turned into.
-        Object.assign(set, { state: "open", snoozedUntil: null, tellPending: true, respondedAt: at });
+        Object.assign(set, { state: "open", snoozedUntil: null, tellPending: true, respondedAt: at, episodeTold: 0 });
       } else if (existing.state === "snoozed" && existing.snoozedUntil && existing.snoozedUntil.getTime() <= at.getTime()) {
         // respondedAt notes the owner's snooze when it ends: the chat tool changes only state and snoozedUntil, so this is where the episode learns he answered it.
-        Object.assign(set, { state: "open", snoozedUntil: null, tellPending: false, respondedAt: at });
+        Object.assign(set, { state: "open", snoozedUntil: null, tellPending: false, respondedAt: at, episodeTold: 0 });
       } else if (existing.state === "open" && SEVERITY_RANK[candidate.severity] > SEVERITY_RANK[existing.severity]) {
-        set.tellPending = true;
+        Object.assign(set, { tellPending: true, episodeTold: 0 });
       } else if (existing.state === "open" && candidate.evidence && candidate.evidence.condition && candidate.evidence.condition !== (existing.evidence && existing.evidence.condition)) {
         // One episode that turned into something else is news, and the turn never makes it look milder.
-        Object.assign(set, { tellPending: true, severity: existing.severity });
+        Object.assign(set, { tellPending: true, episodeTold: 0, severity: existing.severity });
       }
       await findings.updateOne({ _id: candidate.fingerprint }, { $set: set });
     }
@@ -105,7 +108,7 @@ async function applyDetectorRun(deps, run) {
     const resolution = describe(finding);
     await findings.updateOne({ _id: finding._id }, { $set: { state: "resolved", resolvedAt: at, resolution, tellPending: false } });
     // A subject that is gone did not recover, so it teaches nothing about what the owner acts on.
-    if (!resolution.subjectGone) await recordActed(deps, finding, at.getTime());
+    if (!resolution.subjectGone) await recordResolution(deps, finding, at.getTime());
     resolved.push(finding);
   }
   // The owner's acknowledge and snooze change only state, so a held finding can still carry tellPending; only an open one is told.
@@ -118,13 +121,14 @@ async function markFirstTold(findings, id, at) {
   await findings.updateOne({ _id: id, firstToldAt: null }, { $set: { firstToldAt: at } });
 }
 
+// toldCount is for the life of the finding; episodeTold starts again when it reopens, gets worse or its snooze ends.
 async function markTold(deps, toldFindings) {
   const { findings } = deps.collections;
   const at = new Date(deps.now());
   for (const finding of toldFindings) {
     await findings.updateOne(
       { _id: finding._id, tellPending: true },
-      { $set: { lastToldAt: at, tellPending: false }, $inc: { toldCount: 1 } }
+      { $set: { lastToldAt: at, tellPending: false }, $inc: { toldCount: 1, episodeTold: 1 } }
     );
     await markFirstTold(findings, finding._id, at);
   }
@@ -135,7 +139,7 @@ async function markBriefed(deps, briefedFindings) {
   const { findings } = deps.collections;
   const at = new Date(deps.now());
   for (const finding of briefedFindings) {
-    await findings.updateOne({ _id: finding._id }, { $set: { lastToldAt: at, tellPending: false }, $inc: { toldCount: 1 } });
+    await findings.updateOne({ _id: finding._id }, { $set: { lastToldAt: at, tellPending: false }, $inc: { toldCount: 1, episodeTold: 1 } });
     await markFirstTold(findings, finding._id, at);
   }
 }

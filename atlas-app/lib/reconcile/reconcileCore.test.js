@@ -777,3 +777,10 @@ test("savedpreference: an unreadable preference record still sends the notice, a
   assert.strictEqual(h.work(CHAT_WORK).status, "failed");
   assert.deepStrictEqual(summary.errors.map((e) => e.workId), [CHAT_WORK]);
 });
+
+test("a run that prepares fix cards and fails sends the owner to the chat page, not to an alert", async () => {
+  const h = harness({ rows: [alertRow({ kind: "findings_delta", fixCards: true, alertLine: "Suggested fix: x" })], answers: { "exec-a1": execution({ status: "error", error: "boom" }) } });
+  await h.run();
+  assert.match(h.outbox()[0].text, /A card it had already prepared is on the chat page; for another, ask me in chat\.$/);
+  assert.doesNotMatch(h.outbox()[0].text, /alert in Atlas/);
+});

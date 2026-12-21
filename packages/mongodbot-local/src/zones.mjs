@@ -33,6 +33,7 @@ export function liveClock(gateConfig, now = Date.now) {
   const current = () => zonedGateConfig(gateConfig, now());
   return {
     quietHours: gateConfig.quietHours,
+    interruptCriticalCapacity: gateConfig.interruptCriticalCapacity === true ? true : undefined,
     get timeZone() {
       return current().timeZone;
     },

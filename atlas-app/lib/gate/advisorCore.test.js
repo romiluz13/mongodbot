@@ -34,6 +34,8 @@ function harness(options) {
     gateState: fakeCollection("gateState"),
     work: fakeCollection("work"),
     advisorTicks: fakeCollection("advisorTicks"),
+    writeApprovals: fakeCollection("write_approvals"),
+    localRequests: fakeCollection("local_requests"),
   };
   const notices = [];
   const startRunCalls = [];
@@ -551,3 +553,27 @@ test("runlink: a daily run keeps its date before its time limit, and when the ru
   }
 });
 
+
+test("with fix cards chosen, the daily review starts their run in quiet hours, and the findings in it get no second run", async () => {
+  const h = harness({ at: Date.parse("2026-11-27T04:45:00Z"), unused: [], config: { prepareFixCards: true } });
+  h.collections.localRequests.docs.push({ _id: "runner", chatPage: true });
+  h.env.suggested = {
+    shapes: [{ id: "s1", inefficiencyScore: 90000, avgMs: 12, count: 5, namespace: "shop.orders" }, { id: "s2", inefficiencyScore: 20000, avgMs: 9, count: 5, namespace: "shop.users" }],
+    suggestedIndexes: [{ id: "i1", namespace: "shop.orders", index: [{ a: 1 }], impact: ["s1"], weight: 1 }, { id: "i2", namespace: "shop.users", index: [{ b: 1 }], impact: ["s2"], weight: 1 }],
+  };
+  const tick = await h.tick();
+  assert.deepStrictEqual(h.startRunCalls.map((call) => call.payload.kind), ["fix_cards"]);
+  assert.strictEqual(tick.cause, "no_change");
+  assert.strictEqual(tick.fixes.count, 2);
+  assert.strictEqual(tick.fixes.outcome, "started");
+  assert.strictEqual(h.finding("suggested_index:shop.orders:a_1").tellPending, false);
+});
+
+test("with the suggestions unreadable no fix run starts from what an earlier review stored", async () => {
+  const h = harness({ unused: [], config: { prepareFixCards: true } });
+  h.collections.localRequests.docs.push({ _id: "runner", chatPage: true });
+  h.collections.findings.docs.push({ _id: "suggested_index:shop.orders:a_1", detector: "suggested_index", severity: "info", state: "open", firstSeen: new Date(NOON - DAY), title: "t", evidence: { namespace: "shop.orders", index: [{ a: 1 }], inefficiencyScore: 20000 } });
+  h.env.suggestedFailure = { ok: false, kind: "network" };
+  await h.tick();
+  assert.strictEqual(h.startRunCalls.length, 0);
+});

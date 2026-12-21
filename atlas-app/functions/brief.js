@@ -18,6 +18,8 @@ exports = async function() {
     maintenanceRuns: db.collection("maintenance_runs"),
     memoryHealth: db.collection("memory_health"),
     outbox: db.collection("outbox"),
+    writeApprovals: db.collection("write_approvals"),
+    followUps: db.collection("follow_ups"),
   };
 
   const http = {

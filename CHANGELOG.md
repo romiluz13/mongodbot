@@ -6,6 +6,15 @@ Changes that matter to someone who runs MongoDBot. No version has been released 
 
 ### Added
 
+- A day after you approve an index, a morning brief says once whether slow queries on its first field became fewer ([how it compares](docs/approvals.md)).
+- Fix cards for up to three suggested indexes, prepared by one run a day, off unless you turn it on. The brief names the cards that wait for you.
+- An opt-in short notice when sustained disk or connection usage becomes critical during quiet hours.
+- A preference can have a last day, `(until 2027-01-15)`; the list knows when each was saved, and saving names an older one on the same subject.
+- The brief groups findings you have already been told about three times, so they do not bury new ones.
+- The brief says when the weekly update has stopped running, and chat can answer which versions are held and why.
+- Run setup again to correct a mistyped project, cluster, model key or sign-in. Setup also asks for the time zone and turns on lingering on Linux.
+- `pnpm run doctor` says when the runner is not running or not watching.
+- Three first questions on the empty chat page.
 - Ask in your own chat how the cluster is doing: live Atlas measurements of each node over the last hour, day or week.
 - Slow query logs reach the model as one short summary per query shape, with the values masked.
 - `propose_write` takes a change's arguments as JSON text, so the order of index keys is kept.

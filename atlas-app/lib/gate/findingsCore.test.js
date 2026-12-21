@@ -521,12 +521,12 @@ test("telling a finding sets firstToldAt once; a later telling moves lastToldAt 
   assert.strictEqual(h.doc(ID).lastToldAt.getTime(), h.clock.t);
 });
 
-test("a finding that resolves within three days of the last telling records one acted for its kind", async () => {
+test("a finding that resolves within three days of the last telling records one recovery for its kind", async () => {
   const h = learningHarness();
   await h.told(await h.run([candidate("text_idx")]));
   await h.run([]);
   assert.strictEqual(h.doc(ID).state, "resolved");
-  assert.deepStrictEqual(h.pingRecord.docs.map((d) => [d._id, d.acted]), [["drop_index", 1]]);
+  assert.deepStrictEqual(h.pingRecord.docs.map((d) => [d._id, d.resolved]), [["drop_index", 1]]);
 });
 
 test("a finding that resolves four days after the last telling, or was never told, records nothing", async () => {
@@ -575,4 +575,42 @@ test("a snooze that ends marks the episode as answered, so the finding is never 
   const doc = h.doc(ID);
   assert.strictEqual(doc.state, "open");
   assert.strictEqual(doc.respondedAt.getTime(), h.clock.t - DAY);
+});
+
+test("a warning set aside by the owner reopens once when critical, including after recovery", async () => {
+  for (const state of ["snoozed", "acknowledged"]) {
+    const h = harness();
+    const warn = candidate("text_idx", { severity: "warn" });
+    const critical = candidate("text_idx", { severity: "critical" });
+    await h.told(await h.run([warn]));
+    await h.findings.updateOne({ _id: ID }, { $set: { state, snoozedUntil: state === "snoozed" ? new Date(T0 + DAY) : null } });
+    assert.deepStrictEqual((await h.run([warn])).toTell, []);
+    const worse = await h.run([critical]);
+    assert.deepStrictEqual(worse.toTell.map((f) => f._id), [ID]);
+    assert.strictEqual(h.doc(ID).state, "open");
+    assert.strictEqual(h.doc(ID).snoozedUntil, null);
+    await h.told(worse);
+    assert.deepStrictEqual((await h.run([critical])).toTell, []);
+    await h.run([]);
+    assert.strictEqual((await h.run([critical])).toTell.length, 1);
+  }
+});
+
+test("each telling counts in the episode, and a reopening, a worse severity or a snooze's end starts the count again while the life count goes on", async () => {
+  const h = harness();
+  await h.told(await h.run([candidate("text_idx")]));
+  const brief = () => markBriefed({ collections: { findings: h.findings }, now: () => h.clock.t }, [h.doc(ID)]);
+  const counts = () => [h.doc(ID).episodeTold, h.doc(ID).toldCount];
+  await brief();
+  assert.deepStrictEqual(counts(), [2, 2]);
+  await h.run([candidate("text_idx")]);
+  assert.deepStrictEqual(counts(), [2, 2], "an unchanged run keeps the count");
+  await h.told(await h.run([candidate("text_idx", { severity: "critical" })]));
+  assert.deepStrictEqual(counts(), [1, 3]);
+  await h.run([]);
+  await h.told(await h.run([candidate("text_idx")]));
+  assert.deepStrictEqual(counts(), [1, 4]);
+  await h.findings.updateOne({ _id: ID }, { $set: { state: "snoozed", snoozedUntil: new Date(h.clock.t - 1) } });
+  await h.run([candidate("text_idx")]);
+  assert.deepStrictEqual(counts(), [0, 4]);
 });

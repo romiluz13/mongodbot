@@ -788,3 +788,11 @@ test("catchup: a failed send of the one message is tried again whole, with nothi
   await h.recover();
   assert.deepStrictEqual(h.state.sends.map((send) => send.text), Array(2).fill("Notice for down:a\n\nNotice for daily_skipped:brief:b"));
 });
+
+test("a notice about the run that prepares fix cards waits for quiet hours to end, and another failed run's does not", async () => {
+  const night = Date.parse("2026-11-22T04:50:00Z");
+  const h = harness({ at: night, outbox: [noticeDoc("execution_failed:work-fixes-2026-11-22"), noticeDoc("fix_run_budget:2026-11-22"), noticeDoc("execution_failed:work-a1")] });
+  assert.strictEqual((await h.deliver("notice:execution_failed:work-fixes-2026-11-22")).reason, "quiet_hours");
+  assert.strictEqual((await h.deliver("notice:fix_run_budget:2026-11-22")).reason, "quiet_hours");
+  assert.strictEqual((await h.deliver("notice:execution_failed:work-a1")).outcome, "sent");
+});

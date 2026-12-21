@@ -45,6 +45,12 @@ function describeDelta(config, findings) {
   return "New findings on cluster " + config.clusterName + ": " + shown + more + ".";
 }
 
+function notAdmittedWhy(outcome, localRunner) {
+  if (!isKeyFailure(outcome)) return startFailureText(outcome) + ".";
+  if (localRunner) return localRefusalText(outcome);
+  return "the agent invoker key was refused by Agent Engine. It has probably expired or been rotated. Replace it using the rotation step in the deploy runbook.";
+}
+
 // An uncertain start without an execution id has no result to wait for, so its findings are tried again, but only on another day.
 // A finding that got worse or opened anew since is news, and is not held.
 function holdOf(finding, day) {
@@ -108,17 +114,10 @@ async function tellFindings(deps, config, at, toTell, retry) {
           (config.dailyBudget === 1 ? "is" : "es") +
           " is used up. It keeps them and tells you at its " + nextTry + ".",
       }),
-      notAdmitted: (outcome) => {
-        const why = !isKeyFailure(outcome)
-          ? startFailureText(outcome) + "."
-          : deps.localRunner
-            ? localRefusalText(outcome)
-            : "the agent invoker key was refused by Agent Engine. It has probably expired or been rotated. Replace it using the rotation step in the deploy runbook.";
-        return {
-          cause: "findings_not_admitted:" + notAdmittedReasonKey(outcome) + ":" + day,
-          text: line + "\n\nMongoDBot could not start the run that explains these findings: " + why + " It keeps them and tries again at its " + nextTry + ".",
-        };
-      },
+      notAdmitted: (outcome) => ({
+        cause: "findings_not_admitted:" + notAdmittedReasonKey(outcome) + ":" + day,
+        text: line + "\n\nMongoDBot could not start the run that explains these findings: " + notAdmittedWhy(outcome, deps.localRunner) + " It keeps them and tries again at its " + nextTry + ".",
+      }),
       uncertain: (reason, outcome) => ({
         cause: "findings_work_uncertain:" + workId,
         text:
@@ -140,4 +139,4 @@ async function tellFindings(deps, config, at, toTell, retry) {
   return result;
 }
 
-module.exports = { tellFindings };
+module.exports = { tellFindings, payloadOf, notAdmittedWhy };

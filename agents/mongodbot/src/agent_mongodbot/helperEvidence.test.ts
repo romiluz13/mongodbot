@@ -205,6 +205,12 @@ describe("a figure from a helper's read is measured only when the line the main 
     expect(result.claims).toMatchObject([{ label: "MEASURED" }]);
   });
 
+  it("keeps the field binding in a fenced helper read even when the helper report swaps the counts", async () => {
+    const options = { read: fenced('{"open":42,"closed":7}'), report: "Open total 7." };
+    expect((await answered(stating("MEASURED", "Open total 42.", "h1"), options)).claims[0]?.label).toBe("MEASURED");
+    expect((await answered(stating("MEASURED", "Open total 7.", "h1"), options)).claims[0]?.label).toBe("INFERRED");
+  });
+
   it("takes no figure from the fence's own tag", async () => {
     const result = await answered(stating("MEASURED", "4821 alerts are open.", "h1"), { read: fenced('{"openAlerts":3}') });
 

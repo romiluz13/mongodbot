@@ -53,3 +53,10 @@ test("the runner gives a Function the offset in force, not the zone name", skip 
     tmp.remove();
   }
 });
+
+test("the page clock exposes only the explicit capacity exception", () => {
+  for (const value of [false, "true", true]) {
+    const clock = liveClock({ timeZone: "UTC", interruptCriticalCapacity: value });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(clock)), value === true ? { timeZone: "UTC", interruptCriticalCapacity: true } : { timeZone: "UTC" });
+  }
+});

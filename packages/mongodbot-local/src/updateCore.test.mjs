@@ -45,6 +45,7 @@ function fakeMachine(options = {}) {
       deprecated: async (name, version) => options.deprecated?.[name + "@" + version] ?? "",
     },
     deps: {
+      stage: async () => ({ pnpm: "lock-v2", npm: "agent-lock-v2" }),
       read: async () => Object.entries(pins).map(([name, version]) => ({ name, version })),
       apply: async (changes) => {
         log("deps.apply", changes.map((c) => `${c.name}:${c.from}->${c.to}`).join(","));
@@ -118,9 +119,9 @@ function fakeMachine(options = {}) {
       },
     },
     steps: {
-      install: async ({ frozen }) => {
-        log("install", frozen ? "frozen" : "update");
-        if (options.installFails && !frozen) throw new Error("ERESOLVE could not resolve peer fakepkg");
+      install: async ({ locks }) => {
+        log("install", locks ? "update" : "frozen");
+        if (options.installFails && locks) throw new Error("ERESOLVE could not resolve peer fakepkg");
       },
       build: async () => {
         log("build");
@@ -745,4 +746,67 @@ test("a final snapshot failure after changes were applied does not tell the owne
   const line = redLine(run, { utcOffsetMinutes: 0 });
   assert.doesNotMatch(line, /before anything changed/i);
   assert.match(line, /after changes were applied.*without rolling them back/i);
+});
+
+test("a Google adapter requiring a newer held core cannot trigger an install or restart", async () => {
+  const m = fakeMachine({
+    ...nothingElseNewer,
+    atlasMode: "manual",
+    extraPins: { "@langchain/google": "0.2.21", "@langchain/core": "1.5.5" },
+    extraLatest: { "@langchain/google": "0.2.22", "@langchain/core": "1.5.6" },
+  });
+  const result = await runUpdate({ dryRun: false, effects: m.effects });
+  assert.equal(result.exitCode, 0);
+  assert.equal(m.pins["@langchain/google"], "0.2.21");
+  assert.equal(m.state.runs[0].applied, false);
+  assert.deepEqual(m.state.runs[0].plan.held.map((dep) => dep.name).sort(), ["@langchain/core", "@langchain/google"]);
+  assert.equal(m.calls.some((c) => /^(store|install|services)/.test(c)), false);
+});
+
+test("a changed skill inventory waits for review without installing or restarting", async () => {
+  const m = fakeMachine({ ...nothingElseNewer, skillsNewest: "c1", atlasMode: "manual" });
+  m.effects.skills.apply = async () => ({ ok: false, failed: ["added mongodb-example"], reason: "held: review changed skill folders" });
+  assert.equal((await runUpdate({ dryRun: false, effects: m.effects })).exitCode, 0);
+  const run = m.state.runs[0];
+  assert.equal(run.applied, false);
+  assert.deepEqual(run.plan.held.find((entry) => entry.name === "agent skills").failed, ["added mongodb-example"]);
+  assert.match(briefOf(run), /review changed skill folders/);
+  assert.equal(m.calls.some((c) => c.startsWith("install")), false);
+  assert.deepEqual(m.state.restartedAt, []);
+});
+
+test("a staging failure leaves the active install, locks and running services alone", async () => {
+  const m = fakeMachine(onlyFakepkg);
+  const before = structuredClone(m.disk);
+  m.effects.deps.stage = async () => { throw new Error("provider import failed"); };
+  const { run } = await runUpdate({ dryRun: false, effects: m.effects });
+  assert.equal(run.failedStep, "stage");
+  assert.match(run.reason, /provider import failed/);
+  assert.equal(run.applied, false);
+  assert.deepEqual(m.disk, before);
+  assert.equal(m.calls.some((call) => /^(store|install|services.restart|deps.apply)/.test(call)), false);
+});
+
+test("a catalogue pin read failure is distinguished from a dependency staging failure", async () => {
+  const m = fakeMachine({ ...nothingElseNewer, liveTools: 45, atlasMode: "manual" });
+  m.effects.pin.current = async () => { throw new Error("unreadable catalogue pin"); };
+  const { run } = await runUpdate({ dryRun: false, effects: m.effects });
+  assert.equal(run.failedStep, "pin");
+  assert.equal(run.applied, false);
+  assert.deepEqual(m.state.restartedAt, []);
+});
+
+test("independent skills and catalogue updates can pass on the current packages after a staging failure", async () => {
+  const m = fakeMachine();
+  const before = structuredClone(m.pins);
+  m.effects.deps.stage = async () => { throw new Error("provider import failed"); };
+  const { run } = await runUpdate({ dryRun: false, effects: m.effects });
+  assert.equal(run.outcome, "green");
+  assert.equal(run.applied, true);
+  assert.deepEqual(m.pins, before);
+  assert.equal(m.state.skills, "c1");
+  assert.equal(m.disk["mcp-tools.catalogue.json"], "catalogue-v2\n");
+  assert.ok(m.calls.filter((call) => call.startsWith("suite ")).length >= 7);
+  assert.equal(m.calls.some((call) => call.startsWith("deps.apply")), false);
+  assert.match(briefOf(run), /Held: fakepkg .*staging failed/);
 });

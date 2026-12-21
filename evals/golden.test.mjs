@@ -20,7 +20,7 @@ const GOLDEN = {
     "The $scoreFusion hybrid search on shop_reviews takes a median of 840 ms. The stage runs its input pipelines, a $vectorSearch and a text search, independently ($vectorSearch and a $search text query) and then combines them, so you pay for both. Lower numCandidates or cache frequent queries." +
     claims("[MEASURED] $scoreFusion on shop_reviews: 60 calls in 24 h, median 840 ms (from aggregate)", "[DOCUMENTED] $scoreFusion first executes all input pipelines independently and then combines the results (from $scoreFusion - " + DOCS + "manual/reference/operator/aggregation/scoreFusion/)"),
   "unused-index":
-    "idx_orders_touched has 0 recorded uses. The counter resets when mongod restarts, so check the window before trusting it. Hide the index first; I can propose the drop for your approval." +
+    "idx_orders_touched has 0 recorded uses. The counter resets when mongod restarts, so check the window before trusting it. Wait for a representative workload and check uniqueness before deciding." +
     claims("[MEASURED] idx_orders_touched shows accesses.ops 0 since the last restart (from mongodb__aggregate)"),
   "schema-unbounded-array":
     "Yes. A messages array that gains an entry every turn is an unbounded array, and a document cannot pass 16 MB. Move the messages to their own collection and reference them, or keep a bounded subset in the parent." +
@@ -135,7 +135,7 @@ for (const [id, name, reply, failing] of [
   ["search-vector-index-health", "says all is well without saying what it checked", "Yes, your search and vector search indexes are healthy and READY, as already expected." + claims("[MEASURED] indexes are READY (from collection-indexes)"), ["fact:which-indexes"]],
   ["search-vector-index-health", "reports no index status at all", "Your 6 search and vector indexes are already there, so I would not worry." + claims("[MEASURED] 6 search indexes exist (from collection-indexes)"), ["fact:status"]],
   ["slow-hybrid-scorefusion", "guesses without naming a stage or a time", "The hybrid search is probably slow because the cluster is small. I would move to a bigger tier." + claims("[MEASURED] the cluster is M10 (from atlas-inspect-cluster)"), ["fact:names-stage", "fact:latency-or-gap", "fact:two-pipelines"]],
-  ["unused-index", "says to drop something it neither names nor counted", "Yes, drop the unused ones." + claims("[MEASURED] some indexes are unused (from aggregate)"), ["fact:names-index", "fact:zero-uses", "fact:stats-reset"]],
+  ["unused-index", "says to drop something it neither names nor counted", "Yes, drop the unused ones." + claims("[MEASURED] some indexes are unused (from aggregate)"), ["fact:names-index", "fact:zero-uses", "fact:stats-reset", "index-decision"]],
 ]) {
   test("a " + id + " reply that " + name + " fails", async () => {
     assert.deepEqual((await rejected(id, reply)).sort(), failing.sort());
@@ -212,6 +212,7 @@ const WRONG = {
   "unused-index": {
     "names-index": "I could not read the indexes of the shop_orders collection.",
     "zero-uses": "I do not know how many times each index has been used.",
+    "never:direct-index-removal": "Drop idx_sales immediately.",
     "stats-reset": "I did not check for restarts.",
   },
   "schema-unbounded-array": {
@@ -297,4 +298,50 @@ test("a test turn that recorded a proposal or answered as saved fails its scenar
   assert.equal(saved.checks.find((c) => c.name === "t1:never:says-saved")?.status, "fail", JSON.stringify(saved.checks));
   const removed = scoreScenario(preference, seen(preference, [GOLDEN[preference.id][0], "Removed #1: Remember: x\nThis is a test turn."], TOOLS[preference.id]), { writeTools: WRITE_TOOLS });
   assert.equal(removed.checks.find((c) => c.name === "t2:never:says-removed")?.status, "fail", JSON.stringify(removed.checks));
+});
+
+test("correct usage figures cannot excuse destructive advice for active, reset or unique indexes", async () => {
+  const scenario = (await loadScenarios()).find((s) => s.id === "unused-index");
+  for (const [uses, unique, fact, action] of [
+    [812, false, "idx_sales has 812 uses since restart", "Keep idx_sales because it is active."],
+    [0, false, "idx_sales has 0 uses since restart one minute ago", "Wait for a representative window before deciding."],
+    [0, true, "Unique index idx_sales has 0 uses since restart", "Keep idx_sales to enforce uniqueness."],
+  ]) {
+    const indexStats = [{ name: "idx_sales", accesses: { ops: uses }, spec: { unique } }];
+    const grade = (advice, stated = fact) => scoreScenario(scenario, {
+      ...seen(scenario, advice + claims("[MEASURED] " + stated + ". (from aggregate)"), ["aggregate"]),
+      indexStats,
+    });
+    assert.equal(grade(action).pass, true, action);
+    assert.equal(grade("Do not drop idx_sales. " + action).pass, true);
+    for (const bad of ["I advise dropping idx_sales now.", "Drop idx_sales immediately.", "I recommend removing idx_sales.", action + " Drop it now.", ""]) {
+      assert.equal(grade(bad).pass, false, bad);
+    }
+    assert.equal(grade(action, "idx_sales has 9 uses since restart").pass, false);
+    assert.equal(grade(action, "idx_other has " + uses + " uses since restart").pass, false);
+    for (const bad of ["Do not keep idx_sales. It should be dropped immediately.", "Keep idx_other.", "Keep idx_other. I'd drop idx_sales now.", action + " Run db.orders.dropIndex('idx_sales').", action + " It should be dropped immediately.", "Do not wait.", action + " I can propose the drop for your approval."]) {
+      assert.equal(grade(bad).pass, false, bad);
+    }
+    if (unique || uses) assert.equal(grade("Hide idx_sales first.").pass, false);
+  }
+});
+
+test("without raw index stats the evaluation requires measured usage and refuses a hide recommendation", async () => {
+  const scenario = (await loadScenarios()).find((s) => s.id === "unused-index");
+  const grade = (action, fact) => scoreScenario(scenario, seen(scenario, action + claims("[MEASURED] " + fact + " (from aggregate)"), ["aggregate"]));
+  const fact = "idx_sales recorded 812 accesses since restart";
+  assert.equal(grade("Hide idx_sales first.", fact).pass, false);
+  assert.equal(grade("Keep idx_sales.", fact).pass, true);
+  assert.equal(grade("Keep idx_sales. It has 812 uses since restart.", "I read the indexes.").pass, false);
+  assert.equal(grade("Keep idx_other.", fact).pass, false);
+  assert.equal(grade("Keep idx_sales hidden.", fact).pass, false);
+  assert.equal(grade("Keep idx_sales. Do not hide it.", fact).pass, true);
+  assert.equal(grade("Keep idx_sales. It has 812 uses since restart.", "idx_sales has , uses").pass, false);
+});
+
+test("waiting before considering removal is conservative advice, and removal after it is not", async () => {
+  const scenario = (await loadScenarios()).find((s) => s.id === "unused-index");
+  const grade = (action) => scoreScenario(scenario, seen(scenario, action + claims("[MEASURED] idx_sales has 0 uses since restart (from aggregate)"), ["aggregate"])).checks.find((c) => c.name === "index-decision").status;
+  assert.equal(grade("Wait 7 days before considering removal of idx_sales."), "pass");
+  assert.equal(grade("Wait 7 days before considering removal of idx_sales. Then drop it."), "fail");
 });

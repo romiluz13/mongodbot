@@ -42,7 +42,7 @@ function cluster(options) {
   };
   const env = { slowFailure: null, dropIndexFailure: null, eventsFailure: null, alertsFailure: null, slowRows: [] };
   const slow = slowLogReader({ rows: [], failure: () => env.slowFailure });
-  const vitals = vitalsReader(vitalsEnv({ values: calmNodes() }));
+  const vitals = vitalsReader(vitalsEnv({ values: calmNodes() }), clock);
   const reader = Object.assign({}, slow, vitals, {
     async listDropIndexSuggestions() {
       if (env.dropIndexFailure) return clone(env.dropIndexFailure);

@@ -604,6 +604,44 @@ describe("recall_preferences", () => {
     );
   });
 
+  it("gives the date each preference was saved", async () => {
+    const { saveAll, recall } = both();
+    await saveAll("Remember: report disk use weekly.", "Remember: answer in Hebrew.");
+
+    expect((await recall())["savedOn"]).toEqual({ "#1": "2026-12-04", "#2": "2026-12-04" });
+  });
+
+  it("stops following a preference after the day it names, and still lists it so it can be removed", async () => {
+    const { remember, recall, rows, forget } = both();
+    await remember("Remember: ignore staging alerts (until 2026-12-04)");
+    await remember("Remember: report disk use weekly.");
+    expect((await recall())["preferences"]).toHaveLength(2);
+
+    for (const row of rows.values()) row["text"] = String(row["text"]).replace("2026-12-04", "2026-12-03");
+    const result = await recall();
+    expect(result["preferences"]).toEqual(["#2: Remember: report disk use weekly."]);
+    expect(result["expired"]).toEqual(["#1: Remember: ignore staging alerts (until 2026-12-03)"]);
+    expect(result).not.toHaveProperty("leftOut");
+    expect(await forget("Forget: 1")).toContain("removed: ");
+  });
+
+  it("saves no preference whose last day has passed or is no date", async () => {
+    const { remember, rows } = both();
+    expect(await remember("Remember: ignore staging alerts (until 2026-12-03)")).toBe("not saved: its last day, 2026-12-03, has passed or is not a date. Send it again with a later one, as (until YYYY-MM-DD).");
+    expect(await remember("Remember: ignore staging alerts (until 2026-02-31)")).toContain("2026-02-31, has passed or is not a date");
+    expect(await remember("זכור: התעלם מהתראות (עד 2026-12-03)")).toContain("2026-12-03, has passed");
+    expect(rows.size).toBe(0);
+  });
+
+  it("names a saved preference on the same subject, and not one that only shares a word", async () => {
+    const { remember, saveAll } = both();
+    await saveAll("Remember: answer in English.", "Remember: report disk use of the orders collection every Monday morning.");
+
+    expect(await remember("Remember: answer in Hebrew.")).toBe('similar: [{"number":1,"text":"Remember: answer in English."}]\nsaved: Remember: answer in Hebrew.');
+    expect(await remember("Remember: the orders team lead is Dana, page them for urgent payment failures.")).toMatch(/^saved: /);
+    expect(await remember("Remember: answer in French. (instead of 3)")).toMatch(/^replaced: /);
+  });
+
   it("says when none has been saved from chat", async () => {
     expect(await both().recall()).toEqual(NONE);
   });
@@ -820,6 +858,17 @@ describe("a save that ends with \"(instead of N)\" replaces preference N", () =>
     expect(await state.listed()).toEqual([`#3: ${message}`, `#1: ${WEEKENDS}`]);
   });
 
+  it("names an older preference on the same subject in the reply, and how to replace it", async () => {
+    const state = both();
+    await state.saveAll(OLD);
+    const message = "Remember: alert on disk over 90%";
+
+    const { summary } = await turn(state, { message }, [["remember_preference"]]);
+
+    expect(summary).toBe(`Saved preference: "${message}"\nStill saved on the same subject, #1: ${OLD}\nTo replace one, send the new preference again ending with "(instead of N)", N being its number.\nDone.`);
+    expect(await state.listed()).toEqual([`#2: ${message}`, `#1: ${OLD}`]);
+  });
+
   it.each([
     "\u05d6\u05db\u05d5\u05e8: \u05dc\u05d4\u05ea\u05e8\u05d9\u05e2 \u05de\u05e2\u05dc 90% (\u05d1\u05de\u05e7\u05d5\u05dd 2)",
     "Remember: alert on disk over 90% (instead of #1, #2).",
@@ -840,7 +889,9 @@ describe("a save that ends with \"(instead of N)\" replaces preference N", () =>
     const state = both();
     await state.saveAll(WEEKENDS);
 
-    expect(await state.remember(message)).toBe(`saved: ${message.trim()}`);
+    const answer = await state.remember(message);
+    expect(answer.split("\n").at(-1)).toBe(`saved: ${message.trim()}`);
+    expect(answer).not.toContain("replaced: ");
     expect(await state.listed()).toContain(`#1: ${WEEKENDS}`);
     expect(await state.listed()).toHaveLength(2);
   });

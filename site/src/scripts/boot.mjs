@@ -1,10 +1,14 @@
 // The SVG dial in the page is complete on its own. The 3D layer is fetched after the first paint, and only when
 // motion is welcome and a GPU-backed WebGL 2 context can be made; any failure leaves or restores the SVG.
+import { mountCycle } from "./cycle.mjs";
+
 const root = document.documentElement;
 const box = document.querySelector("[data-dial3d]");
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
 let dial = null;
 let starting = false;
+
+mountCycle();
 
 function hasWebGL2() {
   const gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });

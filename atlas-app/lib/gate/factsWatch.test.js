@@ -203,7 +203,7 @@ function sweepHarness(clusterOverride) {
   body.replicationSpecs[0].regionConfigs[0].electableSpecs.diskSizeGB = 40;
   env.cluster = clusterOverride || body;
   const clock = { t: Date.parse("2026-11-30T04:45:00Z") };
-  const reader = Object.assign(vitalsReader(env), {
+  const reader = Object.assign(vitalsReader(env, clock), {
     listEvents: async () => ({ ok: true, body: { links: [], results: [], totalCount: 0 } }),
     listAccessLogs: async () => ({ ok: true, body: { accessLogs: [] } }),
   });

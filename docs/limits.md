@@ -81,7 +81,7 @@ On the `agentengine dev` stack we saw the keys of a tool call's arguments reach 
 
 - **A machine that is off or asleep** reports nothing. No service outside your machine watches it: if no morning brief arrives, look.
 - **A health check that itself fails** reports nothing, and it runs only with the sample services on Linux with systemd. Without them a stopped or hung runner is not reported.
-- **Quiet hours hold every alert and finding**, critical ones included. An alert that opens and clears inside them is told afterwards in one line, without a diagnosis.
+- **Quiet hours defer diagnoses.** By default alerts and findings wait too. You can opt in to a short notice when sustained disk or connection usage becomes critical. An alert observed opening and clearing overnight is reported without a diagnosis. The morning brief counts those clearances. The daily run that prepares fix cards, if you turned it on, starts at 06:45 so that the 07:00 brief can name its cards; it sends nothing before the brief.
 - **A Telegram send that is refused or whose outcome is unknown** shows only on the chat page. What happened before you confirmed the chat is never sent.
 - **A card that failed its review**, and a credential check whose answer is inconclusive, send no line to your phone.
 - **Secret expiry** is read for service accounts and MCP configurations of the watched project only, not for organization-level accounts, API keys or database users' passwords.
@@ -109,6 +109,8 @@ None of these has run live: each is tested against stand-ins, rehearsed on a thr
 - Stop on a run that is executing. Stop calls the local playground's cancel route; the documented platform path answered 404 locally.
 - Clearing old tool results against the model provider, and interrupting one call of the docs reader or web search.
 - A real model choosing the newer [removal forms](operating.md#saved-preferences), and the Hebrew number words typed on a phone.
+- The [index follow-up](approvals.md) after a real build, the daily run that prepares fix cards, the short notice for critical disk or connection usage in quiet hours, and the brief's line for a weekly update that stopped.
+- Correcting a stored answer by running setup again, and turning on lingering, on a real Linux host with the real Atlas CLI.
 - The [daily extraction test](configuration.md#valuesjson) and the [memory card](operating.md#copies-in-long-term-memory) against a live memory server.
 
 ## Not built
@@ -137,6 +139,7 @@ You pay your own providers: Anthropic or Google, whichever model key you set, fo
 | Budget | Value |
 | --- | --- |
 | diagnoses you did not ask for | 24 a day (`gateConfig.dailyBudget`). Your chat messages are not capped |
+| preparing fix cards, if you turned it on | one run a day, at most three suggestions, taken from the daily diagnosis budget |
 | each agent in a turn | the main agent and its helper each stop at 40 model replies or 60 tool results of their own, then answer with what they have. This is checked before each model call, so it is not a ceiling for the whole run: a batch of parallel calls can pass it, and retried calls, backup calls and history summaries are not counted |
 | claims in one answer | 8 |
 | write proposals | 5 open at once, 10 a day |

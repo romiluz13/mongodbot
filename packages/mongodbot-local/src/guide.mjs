@@ -3,7 +3,7 @@
 // terminal, as when a coding agent runs it, it says what is left and changes nothing.
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -13,6 +13,7 @@ import { parseEnv } from "node:util";
 import { agentGrants, allowAddress, atlasPlan, provisionAtlas } from "./atlasSetup.mjs";
 import { DEFAULT_SECRET_ENV } from "./config.mjs";
 import { signalReader } from "./doctor.mjs";
+import { modelSettings, probeModel } from "./modelCheck.mjs";
 import { probeMcp } from "./refusal.mjs";
 import { cliEnv } from "./stack.mjs";
 import { createTelegramNotify, findChat } from "./telegramNotify.mjs";
@@ -42,27 +43,43 @@ export function upsertEnv(file, template, values, { replace = false } = {}) {
 }
 
 // Swapped in whole, so a stop in the middle leaves the old file, never half of one.
-function writeWhole(file, text) {
+function writeWhole(file, text, mode = 0o600) {
   const target = existsSync(file) ? realpathSync(file) : file;
   // A name of its own, created new: never another run's file, and never through a link left in its place.
   const fresh = target + "." + randomBytes(6).toString("hex") + ".tmp";
-  writeFileSync(fresh, text, { mode: 0o600, flag: "wx" });
-  chmodSync(fresh, 0o600);
+  writeFileSync(fresh, text, { mode, flag: "wx" });
+  chmodSync(fresh, mode);
   renameSync(fresh, target);
 }
 
 const read = (file) => (existsSync(file) ? parseEnv(readFileSync(file, "utf8")) : {});
 const json = (file) => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {});
 
+// An IANA name, spelled as the runtime spells it when only the case differs.
+function zoneName(value) {
+  if (!/^[A-Za-z][\w+\-/]*$/.test(value)) return null;
+  try {
+    const known = new Intl.DateTimeFormat("en-US", { timeZone: value }).resolvedOptions().timeZone;
+    return known.toLowerCase() === value.toLowerCase() ? known : value;
+  } catch {
+    return null;
+  }
+}
+
+// The answers that are copied into the agent's settings file, so changing one there needs more than saving the answer.
+const SETTINGS = { projectId: "MONGODBOT_PROJECT_ID", clusterName: "MONGODBOT_CLUSTER_NAME", databaseName: "MONGODBOT_DATABASE_NAME", timeZone: "MONGODBOT_TIME_ZONE" };
+
 // What setup may ask. A secret is only ever typed by a person at a hidden prompt; the rest a coding agent can ask its
 // user and pass with --set.
 export const QUESTIONS = {
-  projectId: { question: "Atlas project id to watch (24 characters, in the project's settings)" },
+  projectId: { question: "Atlas project id to watch (24 characters, in the project's settings)", valid: (v) => /^[0-9a-f]{24}$/i.test(v), hint: "24 hex characters" },
   clusterName: { question: "Cluster name to watch" },
   databaseName: { question: "Database name to watch" },
-  changes: { question: "May MongoDBot change things in Atlas, each change shown to you and run only after you tap Approve? (full/none)", options: ["full", "none"] },
+  timeZone: { question: "Time zone for the 07:00 brief and quiet hours", valid: (v) => zoneName(v) !== null, hint: "an IANA time zone name such as Europe/London" },
+  changes: { question: "Press Enter for read-only monitoring (none). To allow Atlas changes only after you approve each one, type full.", options: ["full", "none"] },
   paid: { question: "With full control, may it propose changes that cost money, such as a new or bigger cluster? (yes/no)", options: ["yes", "no"], when: (a) => a.changes === "full" },
   maxTier: { question: "Largest cluster tier it may propose (M10, M20, M30, M40, M50, M60 or M80)", options: ["M10", "M20", "M30", "M40", "M50", "M60", "M80"], when: (a) => a.paid === "yes" },
+  fixCards: { question: "Once a day, may MongoDBot prepare fix cards on its own for suggested indexes? Nothing runs until you press Approve. It costs up to one extra model run a day. (yes/no, Enter for no)", options: ["yes", "no"], when: (a) => a.changes === "full" },
   create: { question: "Create the Atlas sign-ins for you with the Atlas CLI? (yes/no)", options: ["yes", "no"], personOnly: true },
   // Asked only when Atlas could not say, so status never lists it.
   agentReadOnly: { question: "In Atlas, is Project Data Access Read Only the only role of the agent's MCP configuration? (yes/no)", options: ["yes", "no"], when: () => false, personOnly: true },
@@ -81,7 +98,8 @@ export const QUESTIONS = {
 const ANSWERS_FILE = "onboard-answers.json";
 const TELEGRAM_ASKED = "telegram-asked";
 
-export function setAnswers(runnerDir, pairs) {
+// `typed` is an answer setup has just asked for; any other comes from --set and replaces what the settings file holds.
+export function setAnswers(runnerDir, pairs, { typed = false } = {}) {
   const answers = json(path.join(runnerDir, ANSWERS_FILE));
   for (const pair of pairs) {
     const [id, ...rest] = pair.split("=");
@@ -92,10 +110,12 @@ export function setAnswers(runnerDir, pairs) {
     if (value === "" || (entry.options && !entry.options.includes(value))) throw new Error(id + " must be " + (entry.options?.join(" or ") ?? "a value"));
     // What setup would create is shown first, and only the person looking at it can agree.
     if (entry.personOnly && value === "yes") throw new Error(id + "=yes is typed by the person at the prompt, after they have seen what it agrees to");
+    if (entry.valid && !entry.valid(value)) throw new Error(id + " must be " + entry.hint);
     answers[id] = value;
+    if (SETTINGS[id] && !typed) answers._change = [...new Set([...(answers._change ?? []), id])];
   }
   mkdirSync(runnerDir, { recursive: true, mode: 0o700 });
-  writeFileSync(path.join(runnerDir, ANSWERS_FILE), JSON.stringify(answers, null, 2) + "\n", { mode: 0o600 });
+  writeWhole(path.join(runnerDir, ANSWERS_FILE), JSON.stringify(answers, null, 2) + "\n");
 }
 
 // What has been answered and what is left, with no secret value in it.
@@ -113,6 +133,8 @@ export function guideStatus({ repo, runnerDir }) {
     memory: !UNSET(agent.VOYAGE_API_KEY),
     memoryTest: values._memoryCanary === true,
     telegramToken: existsSync(path.join(runnerDir, TELEGRAM_ASKED)) || values._telegramNotify !== undefined || values._telegram === "real",
+    fixCards: typeof values.gateConfig?.prepareFixCards === "boolean",
+    timeZone: !UNSET(agent.MONGODBOT_TIME_ZONE) && agent.MONGODBOT_TIME_ZONE !== "UTC",
     agentId: !UNSET(agent.ATLAS_MCP_CLIENT_ID),
     agentSecret: !UNSET(agent.ATLAS_MCP_CLIENT_SECRET),
     readerId: !UNSET(values.atlasSignalClientId),
@@ -131,10 +153,12 @@ const BEAT_TRIES = 150;
 
 // The block docs/configuration.md gives for an install with no Anthropic key.
 const GEMINI_EXTRACTION = "  extraction_llm:\n    provider: gemini\n    model: gemini-3.5-flash-lite\n    api_key_secret: GEMINI_API_KEY\n";
-function extractOnGemini(file) {
+const ANTHROPIC_EXTRACTION = "  extraction_llm:\n    provider: anthropic\n    model: claude-haiku-5-5\n    api_key_secret: ANTHROPIC_API_KEY\n";
+function setExtraction(file, block) {
   const text = readFileSync(file, "utf8");
-  writeFileSync(file, text.replace(/^  extraction_llm:\n(?:    .*\n)+/m, GEMINI_EXTRACTION));
+  writeWhole(file, text.replace(/^  extraction_llm:\n(?:    .*\n)+/m, block), statSync(file).mode & 0o777);
 }
+const keyName = (key) => (key.startsWith("sk-ant-") ? "ANTHROPIC_API_KEY" : "GEMINI_API_KEY");
 
 class Stop extends Error {}
 
@@ -185,7 +209,7 @@ function tunnelHint(sshConnection) {
   return command ? "\nThis machine is remote. On your own computer, run `" + command + "` (with the address you normally ssh to, if this one does not connect), leave it running, then open that address." : "";
 }
 
-export async function runGuide({ repo, runnerDir, ask, run, say, check, verify = async () => [], chat = askAgent, telegramFetch = globalThis.fetch, pairingCode = () => String(randomInt(100000, 1000000)), sshConnection = process.env.SSH_CONNECTION, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, probeAgent = probeMcp, readAlerts = signalReader, platform = process.platform, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), now = Date.now }) {
+export async function runGuide({ repo, runnerDir, ask, run, say, check, verify = async () => [], chat = askAgent, telegramFetch = globalThis.fetch, pairingCode = () => String(randomInt(100000, 1000000)), sshConnection = process.env.SSH_CONNECTION, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone, probeAgent = probeMcp, readAlerts = signalReader, checkKey = probeModel, platform = process.platform, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), now = Date.now }) {
   const agentDir = path.join(repo, "agents/mongodbot");
   const local = path.join(repo, "packages/mongodbot-local");
   const agentFile = path.join(agentDir, ".env");
@@ -202,17 +226,18 @@ export async function runGuide({ repo, runnerDir, ask, run, say, check, verify =
     if (done.status !== 0) throw new Stop(line + " did not finish. Read its output above, then run `pnpm run doctor`; run it again when it is put right.");
     return done.stdout ?? "";
   };
-  const need = async (id, { valid = (v) => v !== "", why = "" } = {}) => {
-    const { question, secret = false, options } = QUESTIONS[id];
+  const need = async (id, { valid = QUESTIONS[id].valid ?? ((v) => v !== ""), why = QUESTIONS[id].hint && "Type " + QUESTIONS[id].hint + ".", question = QUESTIONS[id].question, fallback = "", fresh = false } = {}) => {
+    const { secret = false, options } = QUESTIONS[id];
     const saved = json(path.join(runnerDir, ANSWERS_FILE))[id];
     // A "yes" only a person may give is never taken from a file.
-    if (saved !== undefined && !(QUESTIONS[id].personOnly && saved === "yes") && (options ? options.includes(saved) : valid(saved))) return saved;
+    if (!fresh && saved !== undefined && !(QUESTIONS[id].personOnly && saved === "yes") && (options ? options.includes(saved) : valid(saved))) return saved;
     // An id is not kept here: the settings file holds it beside its secret, so a wrong pair is entered again as a pair.
     const keepAnswer = !secret && !["create", "agentId", "agentReadOnly", "readerId", "writerId"].includes(id);
     for (let attempt = 0; attempt < 3; attempt++) {
-      const answer = String(await ask(id, question + (secret ? " (hidden)" : ""), { secret })).trim();
+      const input = String(await ask(id, question + (secret ? " (hidden)" : ""), { secret })).trim();
+      const answer = id === "changes" && input === "" ? "none" : input || fallback;
       if (options ? options.includes(answer) : valid(answer)) {
-        if (keepAnswer) setAnswers(runnerDir, [id + "=" + answer]);
+        if (keepAnswer) setAnswers(runnerDir, [id + "=" + answer], { typed: true });
         return answer;
       }
       say(why || (options ? "Answer " + options.join(" or ") + "." : "That cannot be empty."));
@@ -234,16 +259,45 @@ export async function runGuide({ repo, runnerDir, ask, run, say, check, verify =
     const template = path.join(agentDir, "env.sample");
     const agent = () => read(agentFile);
     const save = (values) => upsertEnv(agentFile, template, values);
+    const correct = (values) => upsertEnv(agentFile, template, values, { replace: true });
+    const given = json(path.join(runnerDir, ANSWERS_FILE));
+    if (given._change) {
+      for (const id of given._change) correct({ [SETTINGS[id]]: id === "timeZone" ? zoneName(given[id]) : given[id] });
+      delete given._change;
+      writeWhole(path.join(runnerDir, ANSWERS_FILE), JSON.stringify(given, null, 2) + "\n");
+    }
 
-    if (UNSET(agent().MONGODBOT_PROJECT_ID)) save({ MONGODBOT_PROJECT_ID: await need("projectId", { valid: (v) => /^[0-9a-f]{24}$/i.test(v), why: "A project id is 24 hex characters." }) });
+    if (UNSET(agent().MONGODBOT_PROJECT_ID)) save({ MONGODBOT_PROJECT_ID: await need("projectId") });
     if (UNSET(agent().MONGODBOT_CLUSTER_NAME)) save({ MONGODBOT_CLUSTER_NAME: await need("clusterName") });
     if (UNSET(agent().MONGODBOT_DATABASE_NAME)) save({ MONGODBOT_DATABASE_NAME: await need("databaseName") });
-    if (agent().MONGODBOT_TIME_ZONE === "UTC" && timeZone !== "UTC") writeFileSync(agentFile, readFileSync(agentFile, "utf8").replace(/^MONGODBOT_TIME_ZONE=UTC$/m, "MONGODBOT_TIME_ZONE=" + timeZone), { mode: 0o600 });
-    else save({ MONGODBOT_TIME_ZONE: timeZone });
+    // The settings template says UTC, so UTC that nobody chose counts as not yet asked.
+    const zone = agent().MONGODBOT_TIME_ZONE;
+    if (UNSET(zone) || (zone === "UTC" && !json(path.join(runnerDir, ANSWERS_FILE)).timeZone)) {
+      const chosen = await need("timeZone", { fallback: timeZone, question: "Time zone for the 07:00 brief and quiet hours: press Enter for " + timeZone + ", or type another such as Europe/London", why: "That is not a time zone this computer knows. Type an IANA name such as Europe/London." });
+      correct({ MONGODBOT_TIME_ZONE: zoneName(chosen) });
+    }
 
     if (UNSET(agent().ANTHROPIC_API_KEY) && UNSET(agent().GEMINI_API_KEY)) {
       const key = await need("modelKey");
-      save(key.startsWith("sk-ant-") ? { ANTHROPIC_API_KEY: key } : { GEMINI_API_KEY: key });
+      save({ [keyName(key)]: key });
+    }
+    // Every run asks the provider about the stored key, so a mistyped one is put right here and not by editing files.
+    const dropped = new Set();
+    for (let tries = 0; ; tries++) {
+      const model = modelSettings(agent());
+      const found = model ? await checkKey(model) : null;
+      if (found?.state !== "refused") break;
+      say("The model's provider refused a test call (HTTP " + found.status + ": " + found.reason + ").");
+      if (tries === 3) throw new Stop("The provider refused three new keys, so nothing was started. Check the key and its spending limit with the provider, then run `pnpm run onboard` again.");
+      const key = String(await ask("newModelKey", "Paste a model key to use instead, or press Enter to keep this one (hidden)", { secret: true })).trim();
+      if (!key) break;
+      const refused = model.model.startsWith("google/") ? "GEMINI_API_KEY" : "ANTHROPIC_API_KEY";
+      if (refused !== keyName(key)) dropped.add(refused);
+      dropped.delete(keyName(key));
+      const changed = { ...Object.fromEntries([...dropped].map((name) => [name, "none"])), [keyName(key)]: key };
+      correct(changed);
+      // At once: the runner's copy must not stay behind when a later step stops setup.
+      upsertEnv(secretsFile, path.join(local, "secrets.sample"), changed, { replace: true });
     }
     // Asked once: a file that has the line, even empty, holds the owner's choice.
     if (!existsSync(path.join(runnerDir, "memory-asked")) && !UNSET(agent().VOYAGE_API_KEY)) writeFileSync(path.join(runnerDir, "memory-asked"), "");
@@ -296,6 +350,14 @@ export async function runGuide({ repo, runnerDir, ask, run, say, check, verify =
         }
       }
     }
+    if (values.gateConfig.interruptCriticalCapacity === undefined && values.gateConfig.quietHours !== null) {
+      const choice = await ask("interruptCriticalCapacity", "Interrupt quiet hours for sustained critical disk or connection usage? Otherwise you may only learn of it in the morning. (yes/no, Enter for no)", {});
+      values.gateConfig.interruptCriticalCapacity = String(choice).trim().toLowerCase() === "yes";
+    }
+    // Absent until the owner has been asked; after that only --set changes it.
+    const fixCards = json(path.join(runnerDir, ANSWERS_FILE)).fixCards;
+    if (full && (fixCards || values.gateConfig.prepareFixCards === undefined)) values.gateConfig.prepareFixCards = (await need("fixCards", { fallback: "no" })) === "yes";
+    if (full) say("Removing an access list entry or a database user: these two removals need one more Atlas sign-in, which setup does not make (optional, steps in docs/owner-acts.md).");
     const paid = full && (await need("paid")) === "yes";
     const tiers = QUESTIONS.maxTier.options;
     const maxTier = paid ? await need("maxTier") : null;
@@ -318,13 +380,50 @@ export async function runGuide({ repo, runnerDir, ask, run, say, check, verify =
         writeValues();
       }
     };
-    const groupId = agent().MONGODBOT_PROJECT_ID;
     const atlas = (command, args) => run(command, args, { cwd: repo });
-    const describe = () => atlas("atlas", ["projects", "describe", groupId, "-o", "json"]);
+    // What the Atlas CLI lists, or undefined when it cannot say.
+    const atlasList = (args) => {
+      const seen = atlas("atlas", [...args, "-o", "json"]);
+      try {
+        return seen.status === 0 ? JSON.parse(seen.stdout).results : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    let targetChecked = false;
+    // A mistyped project id or cluster name is caught as soon as the Atlas CLI can tell, with what it does see.
+    const checkTarget = async () => {
+      const projects = targetChecked ? undefined : atlasList(["projects", "list", "--limit", "500"]);
+      if (!projects?.length) return;
+      for (let attempt = 0; !projects.some((project) => project.id === agent().MONGODBOT_PROJECT_ID); attempt++) {
+        say("The Atlas CLI sees no project " + agent().MONGODBOT_PROJECT_ID + ". It sees: " + projects.map((project) => project.name + " (" + project.id + ")").join(", ") + ". If yours is not there, run `atlas auth logout` and run setup again to sign in as someone else, or type it again to keep it.");
+        // The CLI may be signed in as someone who cannot see it, so the owner has the last word.
+        const typed = await need("projectId", { fresh: true, question: "Atlas project id to watch (type it again to keep it)" });
+        if (typed === agent().MONGODBOT_PROJECT_ID) break;
+        if (attempt === 2) throw new Stop("No usable project id.");
+        correct({ MONGODBOT_PROJECT_ID: typed });
+      }
+      const projectId = agent().MONGODBOT_PROJECT_ID;
+      const clusters = atlasList(["clusters", "list", "--projectId", projectId, "--limit", "500"]);
+      if (!clusters) return;
+      for (let attempt = 0; ; attempt++) {
+        const name = agent().MONGODBOT_CLUSTER_NAME;
+        // `describe` too, in case the list leaves out a kind of cluster.
+        if (clusters.some((cluster) => cluster.name === name) || atlas("atlas", ["clusters", "describe", name, "--projectId", projectId, "-o", "json"]).status === 0) break;
+        say("Atlas has no cluster named " + name + " in this project. It has: " + (clusters.map((cluster) => cluster.name).join(", ") || "none") + ".");
+        const typed = await need("clusterName", { fresh: true, question: "Cluster name to watch (type it again to keep it)" });
+        if (typed === name) break;
+        if (attempt === 2) throw new Stop("No usable cluster name.");
+        correct({ MONGODBOT_CLUSTER_NAME: typed });
+      }
+      targetChecked = true;
+    };
+    const describe = () => atlas("atlas", ["projects", "describe", agent().MONGODBOT_PROJECT_ID, "-o", "json"]);
     const signedIn = () => describe().status === 0;
     const atlasSignedIn = () => {
       const seen = describe();
-      if (seen.status === 0) return;
+      // Signed in, to a wrong project id: that is checkTarget's to put right, not a new sign-in's.
+      if (seen.status === 0 || atlasList(["projects", "list", "--limit", "500"])?.length) return;
       // An expired session still counts as signed in, so `auth login` refuses until it is ended.
       if (/session expired/i.test(seen.stderr + seen.stdout)) must("atlas", ["auth", "logout", "--force"]);
       // The CLI's default sign-in answers on this machine's loopback; its code sign-in works from a browser anywhere.
@@ -332,12 +431,15 @@ export async function runGuide({ repo, runnerDir, ask, run, say, check, verify =
     };
     // The sign-ins whose access-list change the person has seen in the plan and agreed to.
     const planned = new Set();
+    await checkTarget();
+    const groupId = () => agent().MONGODBOT_PROJECT_ID;
     if (!have.agent || !have.reader || (full && !have.writer)) {
-      say(atlasPlan({ groupId, writer: full }).join("\n"));
+      say(atlasPlan({ groupId: groupId(), writer: full }).join("\n"));
       if ((await need("create")) === "yes") {
         for (const [who, has] of Object.entries(have)) if (!has && (who !== "writer" || full)) planned.add(who);
         atlasSignedIn();
-        await provisionAtlas({ groupId, have, writer: full, run: atlas, save: keep });
+        await checkTarget();
+        await provisionAtlas({ groupId: groupId(), have, writer: full, run: atlas, save: keep });
       } else {
         const pasted = async (who) => keep(who, { clientId: await need(who + "Id"), secret: await need(who + "Secret") });
         if (!have.agent) await pasted("agent");
@@ -356,35 +458,64 @@ export async function runGuide({ repo, runnerDir, ask, run, say, check, verify =
     const signIns = [
       ["agent", () => agentId(), () => asMcp(agentId(), agent().ATLAS_MCP_CLIENT_SECRET)],
       ["reader", () => values.atlasSignalClientId, async () => {
-        const found = await readAlerts({ values: { atlasSignalClientId: values.atlasSignalClientId, gateConfig: { groupId } }, secrets: read(secretsFile) });
+        const found = await readAlerts({ values: { atlasSignalClientId: values.atlasSignalClientId, gateConfig: { groupId: groupId() } }, secrets: read(secretsFile) });
         return { ok: found.ok, address: found.address, why: found.detail };
       }],
       ...(full ? [["writer", () => read(secretsFile).ATLAS_MCP_WRITE_CLIENT_ID, () => asMcp(read(secretsFile).ATLAS_MCP_WRITE_CLIENT_ID, read(secretsFile).ATLAS_MCP_WRITE_CLIENT_SECRET)]] : []),
     ];
-    for (const [who, clientId, probe] of signIns) {
-      let found = await probe();
-      if (!found.ok && found.address) {
-        if (planned.has(who) || /^y(es)?$/i.test(String(await ask("allowAddress", "Atlas turns away this computer (" + found.address + "). Add it to the access list of the " + who + " sign-in? (yes/no)", {})).trim())) {
-          atlasSignedIn();
-          allowAddress({ groupId, who, clientId: clientId(), address: found.address, run: atlas });
+    // A new pair from the Atlas CLI or typed in, so that a wrong one is never put right by editing a file.
+    let replaced = 0;
+    const replaceSignIn = async (who, why) => {
+      if (replaced++ >= 3) return false;
+      const choice = String(await ask("signInRetry", "The " + who + " sign-in does not work: " + why + ". Type new to have the Atlas CLI make a new secret, paste to enter a client id and secret, or press Enter to stop", {})).trim().toLowerCase();
+      if (choice === "new") {
+        atlasSignedIn();
+        await checkTarget();
+        await provisionAtlas({ groupId: groupId(), have: { agent: who !== "agent", reader: who !== "reader", writer: who !== "writer" }, writer: who === "writer", run: atlas, save: keep });
+        planned.add(who);
+      } else if (choice === "paste") {
+        const clientId = String(await ask("retryId", "Client id", {})).trim();
+        const secret = String(await ask("retrySecret", "Its secret (hidden)", { secret: true })).trim();
+        if (clientId && secret) keep(who, { clientId, secret });
+      } else return false;
+      return true;
+    };
+    const verifySignIn = async (who) => {
+      const [, clientId, probe] = signIns.find(([name]) => name === who);
+      for (;;) {
+        let found = await probe();
+        if (!found.ok && found.address) {
+          if (planned.has(who) || /^y(es)?$/i.test(String(await ask("allowAddress", "Atlas turns away this computer (" + found.address + "). Add it to the access list of the " + who + " sign-in? (yes/no)", {})).trim())) {
+            atlasSignedIn();
+            allowAddress({ groupId: groupId(), who, clientId: clientId(), address: found.address, run: atlas });
+          }
         }
-      }
-      // A new secret or a new address takes a moment to be accepted.
-      for (let attempt = 1; !found.ok && attempt < PROBE_TRIES; attempt++) {
-        await sleep(5000);
-        found = await probe();
-      }
-      if (!found.ok) {
-        const again = { agent: "ATLAS_MCP_CLIENT_SECRET from " + agentFile, reader: "ATLAS_SIGNAL_CLIENT_SECRET from " + secretsFile, writer: "ATLAS_MCP_WRITE_CLIENT_SECRET from " + secretsFile }[who];
-        const remedy = found.address ? "Add " + found.address + " to its access list in Atlas and run it again." : "If the id or secret is wrong, delete the line " + again + " and run it again to enter a new pair (an id given with --set is replaced the same way); otherwise just run it again.";
+        // A new secret or a new address takes a moment to be accepted.
+        for (let attempt = 1; !found.ok && attempt < PROBE_TRIES; attempt++) {
+          await sleep(5000);
+          found = await probe();
+        }
+        if (found.ok) return;
+        if (!found.address && (await replaceSignIn(who, found.why))) continue;
+        const remedy = found.address ? "Add " + found.address + " to its access list in Atlas and run it again." : "If the id or secret is wrong, run `pnpm run onboard` again to enter or make a new one" + (who === "reader" ? "; if the project id is wrong, run `pnpm run onboard -- --set projectId=<id>` first." : ".");
         throw new Stop("The " + who + " sign-in does not work yet: " + found.why + ". " + remedy);
       }
+    };
+    for (const [who] of signIns) {
+      await verifySignIn(who);
       say("The " + who + " sign-in works.");
     }
 
     if (full) atlasSignedIn();
-    const grants = full || signedIn() ? agentGrants({ groupId, clientId: agentId(), run: atlas }) : { state: "unknown", why: "the Atlas CLI is not signed in" };
-    if (grants.state === "writes") throw new Stop("Setup stopped because " + grants.why + ", so it could change things without you. Give it a read-only MCP configuration (role GROUP_DATA_ACCESS_READ_ONLY): delete the line ATLAS_MCP_CLIENT_SECRET from " + agentFile + " and run it again.");
+    await checkTarget();
+    const grantsNow = () => (full || signedIn() ? agentGrants({ groupId: groupId(), clientId: agentId(), run: atlas }) : { state: "unknown", why: "the Atlas CLI is not signed in" });
+    let grants = grantsNow();
+    while (grants.state === "writes") {
+      if (!(await replaceSignIn("agent", grants.why + ", so it could change things without you"))) throw new Stop("Setup stopped because " + grants.why + ", so it could change things without you. Give it a read-only MCP configuration (role GROUP_DATA_ACCESS_READ_ONLY), then run `pnpm run onboard` again and type paste.");
+      await verifySignIn("agent");
+      upsertEnv(secretsFile, sample, { ATLAS_MCP_CLIENT_ID: agentId() }, { replace: true });
+      grants = grantsNow();
+    }
     const unchecked = grants.state === "unknown" ? "Setup could not check that the agent's sign-in is read-only (" + grants.why + ")." : "";
     if (unchecked && full) throw new Stop(unchecked + " Full control was not turned on. Sign in to the Atlas CLI as a Project Owner and run it again, or choose no changes.");
     if (unchecked) {
@@ -404,11 +535,12 @@ export async function runGuide({ repo, runnerDir, ask, run, say, check, verify =
     }
 
     const settings = agent();
-    if (UNSET(settings.ANTHROPIC_API_KEY) && !UNSET(settings.GEMINI_API_KEY)) extractOnGemini(path.join(repo, "project-config.yaml"));
-    upsertEnv(secretsFile, sample, {
-      ANTHROPIC_API_KEY: UNSET(settings.ANTHROPIC_API_KEY) ? undefined : settings.ANTHROPIC_API_KEY,
-      GEMINI_API_KEY: UNSET(settings.GEMINI_API_KEY) ? undefined : settings.GEMINI_API_KEY,
-    });
+    const projectFile = path.join(repo, "project-config.yaml");
+    if (UNSET(settings.ANTHROPIC_API_KEY) && !UNSET(settings.GEMINI_API_KEY)) setExtraction(projectFile, GEMINI_EXTRACTION);
+    else if (UNSET(settings.GEMINI_API_KEY) && readFileSync(projectFile, "utf8").includes(GEMINI_EXTRACTION)) setExtraction(projectFile, ANTHROPIC_EXTRACTION);
+    // The runner holds its own copy of each key, so a corrected one replaces it there too.
+    const copy = (name) => (UNSET(settings[name]) ? undefined : settings[name]);
+    upsertEnv(secretsFile, sample, { ANTHROPIC_API_KEY: copy("ANTHROPIC_API_KEY"), GEMINI_API_KEY: copy("GEMINI_API_KEY") }, { replace: true });
     Object.assign(values.gateConfig, { groupId: settings.MONGODBOT_PROJECT_ID, clusterName: settings.MONGODBOT_CLUSTER_NAME, databaseName: settings.MONGODBOT_DATABASE_NAME, timeZone: settings.MONGODBOT_TIME_ZONE });
     // Real Telegram ids are needed only in real mode; the local chat page takes any.
     for (const holder of [values.pollConfig, values]) for (const name of ["chatId", "userId", "telegramChatId"]) if (typeof holder[name] === "string" && holder[name].startsWith("<REPLACE:")) holder[name] = "1";
@@ -436,10 +568,12 @@ export async function runGuide({ repo, runnerDir, ask, run, say, check, verify =
       const answer = await chat(ids[1] + "/api/v1/projects/" + ids[2] + "/workspaces/" + ids[3] + "/invokeStream");
       if (!answer.ok) throw new Stop("The stack started, but the agent did not answer a test message: " + answer.reason + ". Run `pnpm run doctor`, put it right and run setup again.");
     };
-    const page = "Your chat page address is in " + path.join(runnerDir, "chat-url") + " (keep it private). Check the install any time with `pnpm run doctor`." + tunnelHint(sshConnection);
+    const page = "Open the chat: run `cat \"" + path.join(runnerDir, "chat-url") + "\"` here and open the address it prints (keep it private). Check the install any time with `pnpm run doctor`." + tunnelHint(sshConnection)
+      + "\nWatching cluster " + settings.MONGODBOT_CLUSTER_NAME + ", database " + settings.MONGODBOT_DATABASE_NAME + ". Wrong? Run `pnpm run onboard -- --set databaseName=<name>` (or clusterName, projectId, timeZone), then `pnpm run onboard`."
+      + (full ? "" : "\nRead-only. Once running, MongoDBot checks for open Atlas alerts every 5 minutes. The setup message tested the connection only. Ask on your private chat page, “What do the latest Atlas alerts show? Include when you checked and anything you couldn’t check.”");
     if (!services) {
       await answers();
-      say("The stack is up, but MongoDBot is not watching yet: start it with `pnpm run local:start` and leave that terminal open. Background services and automatic updates are set up only on Linux with systemd.\n" + page);
+      say("The stack is up, but MongoDBot is not watching yet: start it with `pnpm run local:start` and leave that terminal open: closing that terminal stops MongoDBot. Background services and automatic updates are set up only on Linux with systemd.\n" + page);
       if (values._telegramNotify) say("Once the setup message has reached your Telegram, run `pnpm run local:confirm-telegram`.");
       if (phoneProblem) say(phoneProblem);
       if (unchecked) say(unchecked);
@@ -462,7 +596,16 @@ export async function runGuide({ repo, runnerDir, ask, run, say, check, verify =
     }
     if (!ready || !active("mongodbot-runner")) throw new Stop("The runner did not come up. Read why with `journalctl --user -u mongodbot-runner`, put it right and run it again.");
     await answers();
-    const left = await verify();
+    // Without lingering systemd ends this user's services, MongoDBot included, at logout.
+    const user = os.userInfo().username;
+    const lingering = () => String(run("loginctl", ["show-user", user, "--property=Linger"], { cwd: repo, quiet: true }).stdout ?? "").trim() === "Linger=yes";
+    let lingers = lingering();
+    if (!lingers) {
+      run("loginctl", ["--no-ask-password", "enable-linger", user], { cwd: repo, quiet: true });
+      lingers = lingering();
+    }
+    // The doctor's lingering line is said below, in setup's own words.
+    const left = (await verify()).filter((p) => p.id !== "linger");
     const listed = (problems) => problems.map((p) => "- " + p.detail + ": " + p.fix).join("\n");
     const blocking = left.filter((p) => !p.covered);
     if (blocking.length > 0) throw new Stop("MongoDBot started, but this is not right yet:\n" + listed(left));
@@ -474,7 +617,7 @@ export async function runGuide({ repo, runnerDir, ask, run, say, check, verify =
         say(arrived && phone.confirm() ? "Telegram notices are on." : "Telegram notices stay off until you confirm them: once the setup message has arrived, run `pnpm run local:confirm-telegram`. If it never does, the chat page says why, and `pnpm run onboard` pairs again.");
       }
     }
-    say("MongoDBot is running and watching. The next morning brief is due at 07:00 (" + settings.MONGODBOT_TIME_ZONE + "). " + page);
+    say("MongoDBot is running and watching" + (lingers ? ", also after you log out" : ", but only while you stay logged in: run `sudo loginctl enable-linger " + user + "`, then `pnpm run doctor`") + ". The next morning brief is due at 07:00 (" + settings.MONGODBOT_TIME_ZONE + "). " + page);
     if (phoneProblem) say(phoneProblem);
     if (unchecked) say(unchecked);
     return 0;

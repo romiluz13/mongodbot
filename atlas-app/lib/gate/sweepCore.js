@@ -4,6 +4,7 @@ const { normalizeConfig, isQuiet } = require("./gateCore");
 const { applyDetectorRun } = require("./findingsCore");
 const { recordFacts } = require("./gateShared");
 const { tellFindings } = require("./findingsTell");
+const { checkFollowUps } = require("./followUps");
 const { READ_ONLY, blindSpot, recordBlindSpots } = require("./blindSpots");
 const { eventsDetector } = require("./eventsDetector");
 const { vitalsDetector } = require("./vitalsDetector");
@@ -62,6 +63,20 @@ function readDetail(read) {
   if (read.retryAfterSeconds !== undefined) detail.retryAfterSeconds = read.retryAfterSeconds;
   if (read.address !== undefined) detail.address = read.address;
   return detail;
+}
+
+async function interruptForCapacity(deps, config, candidates, pending) {
+  for (const metric of ["disk", "connections"]) {
+    const id = "vitals:" + config.clusterName + ":" + metric;
+    if (!candidates.some((item) => item.fingerprint === id && item.severity === "critical")) continue;
+    const finding = pending.find((item) => item._id === id);
+    if (!finding) continue;
+    // The outbox upserts one notice per critical transition. Keep the full diagnosis pending until morning.
+    await deps.emitNotice({
+      cause: "critical_capacity:" + metric + ":" + (finding.criticalSince || finding.firstSeen).getTime(),
+      text: "Critical " + (metric === "disk" ? "disk usage" : "connection usage") + " sustained. Check capacity in Atlas now.",
+    });
+  }
 }
 
 async function readDetector(detector, deps, config, state, at) {
@@ -157,6 +172,9 @@ async function runOnce(deps) {
       shouldResolve: detector.shouldResolve(config, read),
       describeResolution: (finding) => detector.describeResolution(finding, read, config),
     });
+    if (config.interruptCriticalCapacity && detector === vitalsDetector && isQuiet(at, config)) {
+      await interruptForCapacity(deps, config, read.candidates, applied.toTell);
+    }
     applied.toTell.forEach((finding) => toTell.push(finding));
     const cleared = await applyDetectorRun(deps, rateLimitRun(detector, state, false));
     cleared.toTell.forEach((finding) => toTell.push(finding));
@@ -167,7 +185,10 @@ async function runOnce(deps) {
     await recordFacts(collections, detector.name, at, read.facts);
     // The latest vitals are kept for the morning brief; only a complete read replaces them. The day's latest is also kept under its UTC date,
     // so the fact sheet can show today beside about a week ago.
-    if (read.vitals) {
+    const missing = read.vitals && read.skipped.filter((item) => (item.check === "disk" || item.check === "connections") && (item.reason === "no_data" || item.reason === "partial_data"));
+    if (missing && missing.length) {
+      spots.push({ source: sourceOf(detector), reason: "incomplete recent readings for " + missing.map((item) => item.check).join(" and "), fix: "check node metrics in Atlas." });
+    } else if (read.vitals) {
       const snapshot = Object.assign({}, read.vitals, { at: new Date(at) });
       for (const id of [VITALS_ID, "vitals-day:" + new Date(at).toISOString().slice(0, 10)]) {
         await collections.gateState.updateOne({ _id: id }, { $set: snapshot }, { upsert: true });
@@ -193,6 +214,12 @@ async function runOnce(deps) {
       if (woke.workId) tick.workId = woke.workId;
       if (woke.outcome) tick.outcome = woke.outcome;
     }
+  }
+  // Last: it reads whole days of the log, and nothing the owner needs sooner may wait for that.
+  try {
+    await checkFollowUps(deps, config, at);
+  } catch (err) {
+    await collections.sweepTicks.insertOne({ at: new Date(at), level: "warn", cause: "follow_up_error", error: err.message });
   }
   await collections.sweepTicks.insertOne(tick);
   return tick;

@@ -60,6 +60,7 @@ function harness(options) {
     pingRecord: fakeCollection("pingRecord"),
     maintenanceRuns: fakeCollection("maintenance_runs"),
     memoryHealth: fakeCollection("memory_health"),
+    writeApprovals: fakeCollection("write_approvals"),
   };
   const notices = [];
   const startRunCalls = [];
@@ -273,6 +274,8 @@ test("while alerts cannot be read, the list from before is not shown as open", a
   await h.collections.gateState.insertOne({ _id: "alerts", unknown: { since: BRIEF_TIME - 3600000 }, readAt: new Date(BRIEF_TIME - 2 * 3600000), open: [{ id: "a", type: "HOST_DOWN" }] });
   await h.tick();
   assert.ok(!h.briefText().includes("HOST_DOWN"), h.briefText());
+  assert.doesNotMatch(h.briefText(), /all quiet/);
+  assert.match(h.briefText(), /Atlas alerts.*last successful check.*05:00/i);
 });
 
 test("with no alert open and a fresh read the brief is still all quiet", async () => {
@@ -504,11 +507,12 @@ test("a vitals document under two hours old adds one Vitals line at the end of t
   );
 });
 
-test("a vitals document two hours old or older, or none at all, adds no line", async () => {
+test("stale vitals show the last check without recycling old measurements", async () => {
   const stale = harness();
   await stale.collections.gateState.insertOne(Object.assign({}, VITALS, { at: new Date(BRIEF_TIME - 2 * HOUR) }));
   await stale.tick();
-  assert.strictEqual(stale.briefText(), "Morning brief, cluster1: all quiet. Nothing new, open or resolved.");
+  assert.doesNotMatch(stale.briefText(), /all quiet|53%/);
+  assert.match(stale.briefText(), /Vitals: last successful check .*05:00/);
   const none = harness();
   await none.tick();
   assert.strictEqual(none.briefText(), "Morning brief, cluster1: all quiet. Nothing new, open or resolved.");
@@ -610,7 +614,7 @@ test("a finding told two days ago, one the owner snoozed or acknowledged, and on
 test("a kind the owner ignores three times is shortened with its reason and listed after the kinds he acts on and the unknown ones; nothing is hidden", async () => {
   const h = harness();
   await remember(h, "slow_query", { ignored: 3 });
-  await remember(h, "drop_index", { acted: 3 });
+  await remember(h, "drop_index", { acknowledged: 3 });
   await h.add(
     warn("slow_query:a:find:app", "slow_query", "Slow query a on shop.orders. Fix: add an index.", { firstSeen: new Date(BRIEF_TIME - 5 * 3600000) }),
     warn("suggested_index:b", "suggested_index", "Suggested index b. Fix: build it.", { firstSeen: new Date(BRIEF_TIME - 4 * 3600000) }),
@@ -621,8 +625,8 @@ test("a kind the owner ignores three times is shortened with its reason and list
     h.briefText(),
     [
       "Morning brief, cluster1:",
-      "New: Unused index c. Fix: drop it. (you usually act on this)",
-      "New: Suggested index b. Fix: build it.",
+      "Fix available: Suggested index b. Fix: build it. Ask me to prepare it.",
+      "New: Unused index c. Fix: drop it. (you usually acknowledge this)",
       "New: Slow query a on shop.orders (you usually ignore this)",
     ].join("\n")
   );
@@ -631,7 +635,7 @@ test("a kind the owner ignores three times is shortened with its reason and list
 test("a critical finding is never placed below a non-critical one, shortened or hidden, whatever the record says", async () => {
   const h = harness();
   await remember(h, "slow_query", { ignored: 9 });
-  await remember(h, "drop_index", { acted: 9 });
+  await remember(h, "drop_index", { acknowledged: 9 });
   await h.add(
     warn("drop_index:w", "drop_index", "Warn kind valued. Fix: x.", { firstSeen: new Date(BRIEF_TIME - 9 * 3600000) }),
     warn("slow_query:crit", "slow_query", "Critical kind ignored. Fix: do it now.", { severity: "critical", firstSeen: new Date(BRIEF_TIME - 1 * 3600000) })
@@ -647,7 +651,7 @@ test("after forget the record is empty and the brief reads as it did before any 
     warn("drop_index:c", "drop_index", "Unused index c. Fix: drop it.", { firstSeen: new Date(BRIEF_TIME - 3 * 3600000) })
   );
   await remember(h, "slow_query", { ignored: 3 });
-  await remember(h, "drop_index", { acted: 3 });
+  await remember(h, "drop_index", { acknowledged: 3 });
   await h.collections.pingRecord.docs.splice(0);
   await h.tick();
   assert.strictEqual(
@@ -1098,4 +1102,205 @@ test("database checks that have never run are not shown as all quiet", async () 
   await h.tick();
   assert.match(h.briefNotices()[0].text, /have not run yet/);
   assert.doesNotMatch(h.briefNotices()[0].text, /all quiet/);
+});
+
+test("the brief reports MCP removals and schema changes even without additions", async () => {
+  const h = harness();
+  await h.collections.maintenanceRuns.insertOne(updateRun({ plan: { catalogue: { added: [], removed: ["old"], changed: ["find"] } } }));
+  await h.tick();
+  assert.match(h.briefText(), /MCP tools removed 1, MCP schemas changed 1/);
+});
+
+test("a held dependency is visible without claiming nothing newer or repeating a manual notice", async () => {
+  const h = harness();
+  const dep = { name: "@langchain/google", from: "0.2.21", to: "0.2.22", reason: "held for compatibility" };
+  const cli = { name: "agent skills", from: "abc", to: "def", reason: "review folders" };
+  await h.collections.maintenanceRuns.insertOne(updateRun({ applied: false, plan: { held: [dep, cli], clis: [{ ...cli, mode: "manual" }] } }));
+  await h.tick();
+  assert.match(h.briefText(), /Held: @langchain\/google 0\.2\.21 to 0\.2\.22 \(held for compatibility\)/);
+  assert.doesNotMatch(h.briefText(), /nothing newer|agent skills.*agent skills/);
+});
+
+test("a morning with overnight clearances is not all quiet and older notices are not repeated", async () => {
+  for (const age of [5 * 60000, DAY + HOUR]) {
+    const h = harness();
+    await rememberLastBrief(h, BRIEF_TIME - DAY);
+    await h.collections.gateState.insertOne({
+      _id: "alerts", readAt: new Date(BRIEF_TIME - 60000), open: [],
+      overnightCleared: { count: 2, at: new Date(BRIEF_TIME - age) },
+    });
+    await h.tick();
+    if (age > DAY) assert.match(h.briefText(), /all quiet/);
+    else {
+      assert.doesNotMatch(h.briefText(), /all quiet/);
+      assert.match(h.briefText(), /2 alerts opened and cleared during quiet hours/);
+    }
+  }
+});
+
+const suggested = (id, overrides) =>
+  seed("suggested_index:shop." + id + ":a_1", Object.assign({ detector: "suggested_index", title: "Slow query on shop." + id + ": avg 90 ms, inefficiency 39197; index {a:1} suggested", evidence: { namespace: "shop." + id, index: [{ a: 1 }] } }, overrides));
+
+const ignoredFor = (days, told) => ({ firstSeen: new Date(BRIEF_TIME - days * DAY), firstToldAt: new Date(BRIEF_TIME - (days - 1) * DAY), lastToldAt: new Date(BRIEF_TIME - DAY), toldCount: told, episodeTold: told });
+
+test("among 22 open findings, one new info finding that has a fix is named, ahead of new findings without one and of every older one", async () => {
+  const h = harness();
+  await rememberLastBrief(h, BRIEF_TIME - DAY);
+  for (let i = 0; i < 7; i++) await h.add(seed("w" + i, { severity: "warn", firstSeen: new Date(BRIEF_TIME - 3600000 - i), title: "Warning w" + i }));
+  for (let i = 0; i < 14; i++) await h.add(seed("old" + i, Object.assign(ignoredFor(9, 1), { title: "Thing old" + i })));
+  await h.add(suggested("orders", { firstSeen: new Date(BRIEF_TIME - 3600000) }));
+  await h.tick();
+  const lines = h.briefText().split("\n");
+  assert.match(lines[1], /^Fix available: Slow query on shop\.orders: .*index \{a:1\} suggested\. Ask me to prepare it\.$/);
+  assert.strictEqual(lines.filter((line) => /shop\.orders/.test(line)).length, 1, "it is named once");
+  assert.strictEqual(h.finding("suggested_index:shop.orders:a_1").toldCount, 1);
+});
+
+test("an open finding told three times in this episode with no answer becomes part of one count line, which tells nothing", async () => {
+  const h = harness();
+  await rememberLastBrief(h, BRIEF_TIME - DAY);
+  await h.add(
+    seed("a", Object.assign(ignoredFor(9, 3), { title: "Thing a" })),
+    seed("b", Object.assign(ignoredFor(9, 5), { severity: "warn", title: "Thing b" })),
+    seed("c", Object.assign(ignoredFor(9, 2), { title: "Thing c" })),
+    seed("d", Object.assign(ignoredFor(9, 6), { state: "acknowledged", title: "Thing d" }))
+  );
+  await h.tick();
+  const text = h.briefText();
+  assert.match(text, /\nOlder, still open: Thing c \(9 days\)/);
+  assert.match(text, /\nOlder, still open: Thing d \(9 days\)/);
+  assert.ok(!/Thing [ab]/.test(text), text);
+  assert.match(text, /\nAlso still open: 2 findings I have told you about at least 3 times \(1 warning\)\. Ask me for the open findings to see them\./);
+  assert.strictEqual(h.finding("a").toldCount, 3);
+  assert.strictEqual(h.finding("c").toldCount, 3);
+});
+
+test("a critical finding told many times is still shown whole and first", async () => {
+  const h = harness();
+  await rememberLastBrief(h, BRIEF_TIME - DAY);
+  await h.add(seed("crit", Object.assign(ignoredFor(9, 9), { severity: "critical", title: "Disk is 96 percent full. Fix: grow it." })));
+  await h.tick();
+  assert.strictEqual(h.briefText().split("\n")[1], "Critical, open 9 days: Disk is 96 percent full. Fix: grow it.");
+});
+
+test("a finding told often in an earlier episode is not collapsed in a new one", async () => {
+  const h = harness();
+  await rememberLastBrief(h, BRIEF_TIME - DAY);
+  await h.add(seed("back", { firstSeen: new Date(BRIEF_TIME - 3 * DAY), firstToldAt: new Date(BRIEF_TIME - 2 * DAY), lastToldAt: new Date(BRIEF_TIME - DAY), toldCount: 12, episodeTold: 1, title: "Thing back" }));
+  await h.tick();
+  assert.match(h.briefText(), /Older, still open: Thing back/);
+});
+
+test("a line that names three of five collections tells three findings, and names the other two the next day", async () => {
+  const h = harness();
+  await rememberLastBrief(h, BRIEF_TIME - DAY);
+  for (const name of ["a", "b", "c", "d", "e"]) await h.add(seed("slow:" + name, { detector: "slow_query", firstSeen: new Date(BRIEF_TIME - 3600000), title: "Slow " + name, evidence: { namespace: "shop." + name, command: "find", app: null, count: 4, windowHours: 24, medianMs: 10, maxMs: 20 } }));
+  await h.tick();
+  const told = () => ["a", "b", "c", "d", "e"].map((name) => h.finding("slow:" + name).toldCount);
+  assert.deepStrictEqual(told(), [1, 1, 1, 0, 0]);
+  h.clock.t += DAY;
+  await h.tick();
+  assert.match(h.briefNotices()[1].text, /sampled\): d, e, a and 2 more/);
+  assert.deepStrictEqual(told(), [2, 1, 1, 1, 1]);
+});
+
+test("a weekly update that stopped running is said, not shown as its last green run", async () => {
+  const h = harness();
+  await h.collections.maintenanceRuns.insertOne(updateRun({ finished: new Date(BRIEF_TIME - 7 * DAY), applied: false, plan: {} }));
+  await h.tick();
+  assert.match(h.briefText(), /\nLast update, .*: green, nothing newer\.$/);
+  h.clock.t += 2 * DAY;
+  await h.tick();
+  assert.match(h.briefNotices()[1].text, /\nWeekly update: no run since \d{4}-\d\d-\d\d\. If you did not turn it off, run `systemctl --user list-timers mongodbot-update\.timer` on its machine\.$/);
+});
+
+test("a failed update names the last one that finished, and what is held is kept for chat", async () => {
+  const h = harness();
+  await h.collections.maintenanceRuns.insertOne(updateRun({ finished: new Date(Date.parse("2026-11-20T04:00:00Z")) }));
+  await h.collections.maintenanceRuns.insertOne(
+    updateRun({ outcome: "red", failedStep: "build", reason: "tsc", rollback: { ok: true }, plan: { held: [{ name: "@langchain/google", from: "0.2.21", to: "0.2.22", reason: "held with the SDK" }], clis: [{ name: "atlas", from: "1.60.1", to: "1.61.0", mode: "manual", reason: "needs sudo" }] } })
+  );
+  await h.tick();
+  assert.match(h.briefText(), /Weekly update: .*The last update that worked was on 2026-11-20\./);
+  assert.deepStrictEqual(h.collections.gateState.docs.find((doc) => doc._id === "facts:updates").lines, [
+    "last run 2026-11-27: failed at build",
+    "last run that worked: 2026-11-20",
+    "@langchain/google 0.2.21 installed, 0.2.22 available: held with the SDK",
+    "atlas 1.60.1 installed, 1.61.0 available, yours to move: needs sudo",
+  ]);
+});
+
+test("a finding with a waiting card is named after the criticals every day with what the card says, until the owner decides", async () => {
+  const h = harness();
+  await rememberLastBrief(h, BRIEF_TIME - DAY);
+  await h.add(suggested("orders", Object.assign(ignoredFor(9, 7))), seed("crit", { severity: "critical", title: "Disk full." }), seed("plain", { severity: "warn", firstSeen: new Date(BRIEF_TIME - 1000), title: "Plain" }));
+  h.collections.writeApprovals.docs.push({ _id: "w-1", tool: "create-index", status: "awaiting_approval", arguments: { database: "shop", collection: "orders", definition: [{ keys: { a: 1 } }] }, expectedEffect: "Reads 10 documents instead of 39,197.\nEvery write to orders updates one more index. Worth it.", proposedAt: new Date(BRIEF_TIME - 600000) });
+  await h.tick();
+  const lines = h.briefText().split("\n");
+  assert.match(lines[1], /^Critical, /);
+  assert.strictEqual(lines[2], "Fix ready: Slow query on shop.orders: avg 90 ms, inefficiency 39197; index {a:1} suggested. Reads 10 documents instead of 39,197. Every write to orders updates one more index. Worth it. It waits for your Approve or Reject on the chat page.");
+  h.collections.writeApprovals.docs[0].status = "rejected";
+  h.clock.t += DAY;
+  await h.tick();
+  assert.doesNotMatch(h.briefNotices()[1].text, /Fix |shop\.orders/);
+});
+
+test("a fix the owner has not heard of is never the one the cap leaves out", async () => {
+  const h = harness();
+  await rememberLastBrief(h, BRIEF_TIME - DAY);
+  const ready = (name, proposedAt) => h.collections.writeApprovals.docs.push({ _id: "w-" + name, tool: "create-index", status: "awaiting_approval", arguments: { database: "shop", collection: name, definition: [{ keys: { a: 1 } }] }, expectedEffect: "", proposedAt: new Date(proposedAt) });
+  for (const name of ["a", "b", "c", "d", "e"]) {
+    await h.add(suggested(name, ignoredFor(3, 2)));
+    ready(name, BRIEF_TIME - 2 * DAY);
+  }
+  await h.add(suggested("fresh", { firstSeen: new Date(BRIEF_TIME - 3600000) }));
+  await h.add(suggested("prepared", ignoredFor(3, 2)));
+  ready("prepared", BRIEF_TIME - 600000);
+  await h.tick();
+  assert.match(h.briefText(), /^Fix available: .*shop\.fresh/m);
+  assert.match(h.briefText(), /^Fix ready: .*shop\.prepared/m);
+  assert.match(h.briefText(), /^And 2 more findings with a fix\./m);
+});
+
+for (const [status, words] of [["invoked", /^Fix being prepared: .* The card is not ready yet\.$/m], ["failed", /^Fix not ready: .* The run that prepares it did not finish\. Ask me to prepare it\.$/m]]) {
+  test("a finding whose run is " + status + " with no card says so, though the run counted it as told", async () => {
+    const h = harness();
+    await rememberLastBrief(h, BRIEF_TIME - DAY);
+    await h.add(suggested("orders", { firstSeen: new Date(BRIEF_TIME - DAY / 2), lastToldAt: new Date(BRIEF_TIME - 900000), toldCount: 1, episodeTold: 1, fixRun: { workId: "work-fixes-x", at: new Date(BRIEF_TIME - 900000), attempts: 1 } }));
+    h.collections.work.docs.push({ _id: "work-fixes-x", status });
+    await h.tick();
+    assert.match(h.briefText(), words);
+  });
+}
+
+test("the brief says once that one call is most of the slow queries, on the line of that call", async () => {
+  const h = harness();
+  await rememberLastBrief(h, BRIEF_TIME - DAY);
+  const seeds = ["catalog", "reviews"].map((c) => slowSeed(c, "aggregate $listSearchIndexes", 480, 543, 631)).concat(slowSeed("quotes", "aggregate $listSearchIndexes shape ab12cd34", 1, 500, 500), slowSeed("orders", "find", 74, 830, 1586));
+  seeds.slice(0, 3).forEach((finding) => { finding.evidence.mostOf = { operation: "aggregate $listSearchIndexes", app: "shop", count: 961, of: 1200 }; });
+  await h.add(...seeds);
+  await h.tick();
+  const said = h.briefText().split("\n").filter((line) => /of the 1200 slow queries/.test(line));
+  assert.strictEqual(said.length, 1, h.briefText());
+  assert.match(said[0], /aggregate \$listSearchIndexes.* That one call is 961 of the 1200 slow queries logged on shopdb \(80%\)\.$/);
+});
+
+test("a finished index follow-up is told first and once, and a brief that stopped after it was queued still counts it as told", async () => {
+  const h = harness();
+  h.collections.followUps = fakeCollection("follow_ups");
+  await rememberLastBrief(h, BRIEF_TIME - DAY);
+  h.collections.followUps.docs.push({ _id: "w-1", status: "done", text: "Index follow-up, shop.orders {a: 1}: it helped." }, { _id: "w-2", status: "waiting" });
+  await h.tick();
+  const lines = h.briefText().split("\n");
+  assert.strictEqual(lines[1], "Index follow-up, shop.orders {a: 1}: it helped.");
+  assert.strictEqual(h.collections.followUps.docs[0].toldAt.getTime(), BRIEF_TIME);
+  assert.strictEqual(h.collections.followUps.docs[1].toldAt, undefined);
+
+  const stopped = harness();
+  stopped.collections.followUps = fakeCollection("follow_ups");
+  stopped.collections.followUps.docs.push({ _id: "w-1", status: "done", text: "x" });
+  stopped.collections.outbox = fakeCollection("outbox");
+  stopped.collections.outbox.docs.push({ _id: "notice:brief:" + new Date(BRIEF_TIME).toISOString().slice(0, 10), createdAt: new Date(BRIEF_TIME), told: [{ id: "w-1", followUp: true }] });
+  assert.strictEqual((await stopped.tick()).cause, "already_queued");
+  assert.strictEqual(stopped.collections.followUps.docs[0].toldAt.getTime(), BRIEF_TIME);
 });
