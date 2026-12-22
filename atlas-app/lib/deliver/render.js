@@ -113,6 +113,13 @@ function claimLines(row, context, marked) {
   return lines.map((line, i) => i + 1 + ". " + line);
 }
 
+// The agent's validator writes the names from the files the run read, never the model.
+function skillsLine(names) {
+  if (!isArray(names) || names.length === 0) return "";
+  const words = names.map((name) => cleanLabel(name === "mongodb" ? "MongoDB basics" : name.replace(/^mongodb-/, "").replace(/-/g, " ")));
+  return "\n\nMongoDB skill" + (words.length === 1 ? "" : "s") + " used: " + words.join(", ");
+}
+
 function isArray(value) {
   return Object.prototype.toString.call(value) === "[object Array]";
 }
@@ -161,7 +168,8 @@ function renderResult(row, context) {
     const block = "\n\nMongoDBot's suggestion: " + result.handoff;
     text += text.length + block.length + NOTE_ROOM <= TELEGRAM_LIMIT ? block : "\n\n(suggestion not shown)";
   }
-  return text;
+  const skills = skillsLine(result.skillsUsed);
+  return text.length + skills.length <= TELEGRAM_LIMIT ? text + skills : text;
 }
 
 function capText(text) {

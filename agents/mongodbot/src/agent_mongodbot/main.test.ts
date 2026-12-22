@@ -267,6 +267,7 @@ describe("MongoDBot graph assembly", () => {
           { name: "snooze_finding" },
           { name: "deployment_facts" },
           { name: "recently_told" },
+          { name: "what_changed" },
           { name: "list_ping_record" },
           { name: "forget_ping_record" },
           { name: "propose_write" },
@@ -422,6 +423,7 @@ describe("MongoDBot graph assembly", () => {
       "snooze_finding",
       "deployment_facts",
       "recently_told",
+      "what_changed",
       "list_ping_record",
       "forget_ping_record",
       "propose_write",
@@ -455,6 +457,7 @@ describe("MongoDBot graph assembly", () => {
       "snooze_finding",
       "deployment_facts",
       "recently_told",
+      "what_changed",
       "list_ping_record",
       "forget_ping_record",
       "propose_write",
@@ -574,6 +577,7 @@ describe("MongoDBot graph assembly", () => {
       "search_knowledge",
       "snooze_finding",
       "web_search",
+      "what_changed",
     ]);
   });
 
@@ -689,6 +693,7 @@ describe("MongoDBot graph assembly", () => {
         "search_knowledge",
         "snooze_finding",
         "web_search",
+        "what_changed",
       ]);
       const manifest = await import("node:fs").then((fs) =>
         fs.readFileSync(new URL("../../agent.yaml", import.meta.url), "utf8"),

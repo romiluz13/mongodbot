@@ -86,6 +86,9 @@ function textOf(content) {
   return typeof content === "string" ? content : (content ?? []).map((block) => block.text ?? "").join("");
 }
 
+// The expert opening's own calls (expertOpening.ts): no step of the script made them.
+const OPENED_BY_CODE = /^(?:skill|knowledge)_/;
+
 // ls, read and downloadFiles over the agent's skills folder only; everything else is recorded and refused to run.
 class FakeSandboxBackend {
   id = "fake-tool-sandbox";
@@ -138,7 +141,7 @@ class ScriptedModel extends BaseChatModel {
     messages.forEach((message, index) => {
       if (HumanMessage.isInstance(message)) lastHuman = index;
     });
-    const done = messages.slice(lastHuman + 1).filter((message) => ToolMessage.isInstance(message)).length;
+    const done = messages.slice(lastHuman + 1).filter((message) => ToolMessage.isInstance(message) && !OPENED_BY_CODE.test(message.tool_call_id)).length;
     const step = this.steps[done];
     let message;
     if (step === undefined) message = new AIMessage("nothing more to do");

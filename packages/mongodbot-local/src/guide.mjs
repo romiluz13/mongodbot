@@ -80,6 +80,8 @@ export const QUESTIONS = {
   paid: { question: "With full control, may it propose changes that cost money, such as a new or bigger cluster? (yes/no)", options: ["yes", "no"], when: (a) => a.changes === "full" },
   maxTier: { question: "Largest cluster tier it may propose (M10, M20, M30, M40, M50, M60 or M80)", options: ["M10", "M20", "M30", "M40", "M50", "M60", "M80"], when: (a) => a.paid === "yes" },
   fixCards: { question: "Once a day, may MongoDBot prepare fix cards on its own for suggested indexes? Nothing runs until you press Approve. It costs up to one extra model run a day. (yes/no, Enter for no)", options: ["yes", "no"], when: (a) => a.changes === "full" },
+  sampleProof: { question: "Before you decide on an index, may MongoDBot try it on a sample? It copies the indexed fields of up to 1,000 documents into the memory of this machine for about a minute, in a container with no network, and shows only the query plan. (yes/no, Enter for no)", options: ["yes", "no"], when: (a) => a.changes === "full" },
+  expertCheckup: { question: "Four mornings a week, may MongoDBot compare your database with MongoDB's own expert guidance and put up to three improvements in the brief? It changes nothing. It costs up to four extra model runs a week. (yes/no, Enter for no)", options: ["yes", "no"] },
   create: { question: "Create the Atlas sign-ins for you with the Atlas CLI? (yes/no)", options: ["yes", "no"], personOnly: true },
   // Asked only when Atlas could not say, so status never lists it.
   agentReadOnly: { question: "In Atlas, is Project Data Access Read Only the only role of the agent's MCP configuration? (yes/no)", options: ["yes", "no"], when: () => false, personOnly: true },
@@ -134,6 +136,8 @@ export function guideStatus({ repo, runnerDir }) {
     memoryTest: values._memoryCanary === true,
     telegramToken: existsSync(path.join(runnerDir, TELEGRAM_ASKED)) || values._telegramNotify !== undefined || values._telegram === "real",
     fixCards: typeof values.gateConfig?.prepareFixCards === "boolean",
+    sampleProof: typeof values._sampleProof === "boolean",
+    expertCheckup: typeof values.gateConfig?.expertCheckup === "boolean",
     timeZone: !UNSET(agent.MONGODBOT_TIME_ZONE) && agent.MONGODBOT_TIME_ZONE !== "UTC",
     agentId: !UNSET(agent.ATLAS_MCP_CLIENT_ID),
     agentSecret: !UNSET(agent.ATLAS_MCP_CLIENT_SECRET),
@@ -357,6 +361,8 @@ export async function runGuide({ repo, runnerDir, ask, run, say, check, verify =
     // Absent until the owner has been asked; after that only --set changes it.
     const fixCards = json(path.join(runnerDir, ANSWERS_FILE)).fixCards;
     if (full && (fixCards || values.gateConfig.prepareFixCards === undefined)) values.gateConfig.prepareFixCards = (await need("fixCards", { fallback: "no" })) === "yes";
+    if (full && (json(path.join(runnerDir, ANSWERS_FILE)).sampleProof || values._sampleProof === undefined)) values._sampleProof = (await need("sampleProof", { fallback: "no" })) === "yes";
+    if (json(path.join(runnerDir, ANSWERS_FILE)).expertCheckup || values.gateConfig.expertCheckup === undefined) values.gateConfig.expertCheckup = (await need("expertCheckup", { fallback: "no" })) === "yes";
     if (full) say("Removing an access list entry or a database user: these two removals need one more Atlas sign-in, which setup does not make (optional, steps in docs/owner-acts.md).");
     const paid = full && (await need("paid")) === "yes";
     const tiers = QUESTIONS.maxTier.options;

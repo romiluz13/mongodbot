@@ -206,7 +206,7 @@ async function main() {
     const signal = config.signalReader ? { clientId: config.values.atlasSignalClientId, clientSecret: config.secrets.atlasSignalClientSecret } : null;
     const clock = liveClock(gateConfig);
     exportStore = createExportStore({ runnerDir: LOCAL_DIR });
-    const gate = assembleWriteGate({ db: state, catalogue, scope, chatId: config.values.pollConfig.chatId, keys: { ...config.writeGate, stackAgentClientId: launchedAgentId(stackPaths(process.env)) }, writes: config.writes, trust, signal, clock, secretsFile: path.join(LOCAL_DIR, "secrets.env"), logger, localServer, protectedPorts });
+    const gate = assembleWriteGate({ db: state, catalogue, scope, chatId: config.values.pollConfig.chatId, keys: { ...config.writeGate, stackAgentClientId: launchedAgentId(stackPaths(process.env)) }, writes: config.writes, trust, signal, clock, secretsFile: path.join(LOCAL_DIR, "secrets.env"), logger, localServer, protectedPorts, sampleProof: config.sampleProof });
     // A removed preference's copies in long-term memory are offered on the same page and stop with the other writes.
     memoryForget = createMemoryForget({ dir: LOCAL_DIR, db: state, trust, chatId: config.values.pollConfig.chatId, userId: config.values.gateConfig?.agentUserId ?? "owner", clock, logger });
     writes = guardWrites(withMemoryCards(gate, memoryForget), { now: writesOffNow, shown: () => mismatch?.reason ?? writesOffReason(LOCAL_DIR) });
@@ -286,8 +286,6 @@ async function main() {
   const noticeTimer = setInterval(takeAndTell, NOTICES_EVERY_MS);
   noticeTimer.unref();
   takeAndTell();
-  writeFileSync(path.join(LOCAL_DIR, READY_FILE), JSON.stringify({ pid: process.pid, at: Date.now() }) + "\n", { mode: 0o600 });
-  logger.log("started", { port: runtime.gateway.port, note: config.signalReader ? "signal reader on" : "no " + config.secretEnv.atlasSignalClientSecret + " in " + path.join(LOCAL_DIR, "secrets.env") + ": the gate will report lost visibility" });
 
   const memoryHealth = startMemoryHealth({ agentDir: AGENT_DIR, collection: state.collection("memory_health"), logger, canaryDir: config.memoryCanary ? LOCAL_DIR : null, tell: trust.notice, serverLog: readMemoryServerLog });
 
@@ -314,6 +312,9 @@ async function main() {
   };
   process.on("SIGTERM", () => stop("SIGTERM"));
   process.on("SIGINT", () => stop("SIGINT"));
+  // Said last: whoever reads it may stop the runner at once.
+  writeFileSync(path.join(LOCAL_DIR, READY_FILE), JSON.stringify({ pid: process.pid, at: Date.now() }) + "\n", { mode: 0o600 });
+  logger.log("started", { port: runtime.gateway.port, note: config.signalReader ? "signal reader on" : "no " + config.secretEnv.atlasSignalClientSecret + " in " + path.join(LOCAL_DIR, "secrets.env") + ": the gate will report lost visibility" });
 }
 
 main().catch((err) => {

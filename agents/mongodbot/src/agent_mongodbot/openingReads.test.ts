@@ -149,41 +149,74 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
+/**
+ * The platform's rule for the calls a run opens with: they share one graph task that names no tool call, so each is
+ * exclusive, and a second one while the first runs fails the whole run (agent-engine-runner-shared 0.11.19
+ * dist/workflow/activity.js acquireActivitySlot).
+ */
+function oneAtATime(opened: () => boolean) {
+  let running = 0;
+  return async <T>(call: () => Promise<T>): Promise<T> => {
+    if (opened()) return call();
+    if (running > 0) throw new Error("this attempt already has an in-flight activity");
+    running += 1;
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      return await call();
+    } finally {
+      running -= 1;
+    }
+  };
+}
+
 const REPLY = JSON.stringify({ kind: "reply", workId: "w", summary: "done", claims: [], coverageGaps: [] });
 const SKILLS = path.resolve(import.meta.dirname, "../../skills");
 
-async function open(opener: HumanMessage, { memory = true, script, preference, found = "found" }: { memory?: boolean; preference?: string; found?: string; script?: (messages: BaseMessage[], tools: number) => AIMessage } = {}) {
-  const { registered, queries, remember } = localTools(memory);
+async function open(opener: HumanMessage | BaseMessage[], { memory = true, script, preference, found = "found", large, payload }: { memory?: boolean; preference?: string; found?: string; large?: string; payload?: unknown; script?: (messages: BaseMessage[], tools: number) => AIMessage } = {}) {
+  const calls: BaseMessage[][] = [];
+  const saved: string[] = [];
+  const alone = oneAtATime(() => calls.length > 0);
+  class Files extends FilesystemBackend {
+    override read(...args: Parameters<FilesystemBackend["read"]>) {
+      return alone(async () => super.read(...args));
+    }
+    override write(...args: Parameters<FilesystemBackend["write"]>) {
+      saved.push(args[0]);
+      return alone(async () => super.write(...args));
+    }
+  }
+  const { registered: local, queries, remember } = localTools(memory);
+  const registered = local.map((item) => tool(async (args: unknown) => alone(async () => (item.name === large ? "long ".repeat(6_000) : (item as unknown as { invoke: (input: unknown) => Promise<string> }).invoke(args))), { name: item.name, description: item.description, schema: item.schema as never }));
   if (preference !== undefined) await remember(preference);
   const root = mkdtempSync(path.join(tmpdir(), "opening-reads-"));
   roots.push(root);
   cpSync(SKILLS, path.join(root, "skills"), { recursive: true });
   const options = buildMongoDBotAgentOptions({
     config: { llm: { provider: "anthropic", model: "test-model" }, watchedTarget: { projectId: "64a1f3c2e8b94d0012c7a5e1", clusterName: "c", databaseName: "shop" }, inputGuard: { mode: "enforce" }, diagnostics: { logRuntimeLifecycle: false } },
-    tools: [...registered, tool(async () => found, { name: "search_knowledge", description: "search", schema: z.object({}).passthrough() })],
+    tools: [...registered, tool(async () => alone(async () => found), { name: "search_knowledge", description: "search", schema: z.object({}).passthrough() })],
   });
   const assembled = assembleDeepAgent(options, {
-    backend: new FilesystemBackend({ rootDir: root, virtualMode: true }),
+    backend: new Files({ rootDir: root, virtualMode: true }),
     skillSources: () => ["/skills/"],
     watchMode: readFileSync(path.join(SKILLS, "watch-mode/SKILL.md"), "utf8"),
     onStep: async () => {},
+    ...(payload === undefined ? {} : { currentPayload: () => payload }),
   });
-  const calls: BaseMessage[][] = [];
   const model = new Scripted(calls, script ?? (() => new AIMessage(REPLY)));
   const agent = createAgentEngineDeepAgent(model as never, assembled.backend as never, { ...assembled, checkpointer: new MemorySaver() } as never) as unknown as {
     invoke: (input: unknown, run: unknown) => Promise<{ messages: BaseMessage[] }>;
   };
-  const { messages } = await agent.invoke({ messages: [opener] }, { configurable: { thread_id: "t" }, recursionLimit: 500 });
+  const { messages } = await agent.invoke({ messages: Array.isArray(opener) ? opener : [opener] }, { configurable: { thread_id: "t" }, recursionLimit: 500 });
   const first = calls[0]!;
   const forced = first.filter((item): item is AIMessage => AIMessage.isInstance(item)).flatMap((item) => item.tool_calls ?? []);
-  const resultOf = (name: string) => String(first.find((item) => ToolMessage.isInstance(item) && item.name === name)?.content ?? "");
-  return { calls, messages, forced, resultOf, queries };
+  const resultOf = (name: string) => first.find((item) => ToolMessage.isInstance(item) && item.name === name)?.text ?? "";
+  return { calls, messages, forced, resultOf, queries, saved };
 }
 
 const body = (content: string) => JSON.parse(content.split("\n").slice(2, -1).join("\n")) as Record<string, unknown>;
 
 const ownerChat = (text: string) => new HumanMessage({ content: `${RUN_KIND_LINES["chat"]}\n${text}`, additional_kwargs: { [RUN_MARKER]: { kind: "chat" } } });
-const watch = (kind: "alert_delta" | "findings_delta") => new HumanMessage(`${RUN_KIND_LINES[kind]}\nNew findings.`);
+const watch = (kind: "alert_delta" | "findings_delta" | "expert_checkup") => new HumanMessage(`${RUN_KIND_LINES[kind]}\nNew findings.`);
 
 describe("the reads a run opens with", () => {
   it("forces the sheet, the recall, the saved preferences and what was sent unasked in one reply of the owner's chat", async () => {
@@ -217,7 +250,7 @@ describe("the reads a run opens with", () => {
   it.each(["alert_delta", "findings_delta"] as const)("opens a %s watch run with the sheet and the preferences the owner saved, never asking memory", async (kind) => {
     const run = await open(watch(kind), { preference: "Remember: Never ping me about the nightly index build." });
 
-    expect(run.forced.map((call) => call.name)).toEqual(["deployment_facts", "recall_preferences"]);
+    expect(run.forced.map((call) => call.name)).toEqual(["deployment_facts", "recall_preferences", ...(kind === "alert_delta" ? ["what_changed"] : [])]);
     expect(run.queries).toEqual([]);
     expect(run.resultOf("recall_preferences")).toContain("Never ping me about the nightly index build.");
     expect(run.resultOf("recall_preferences")).not.toContain("evidence-id");
@@ -243,6 +276,15 @@ describe("the reads a run opens with", () => {
     expect(run.forced.map((call) => call.name)).toEqual(["deployment_facts"]);
   });
 
+  it("moves a long result to a file before the next opening call starts", async () => {
+    const run = await open(ownerChat("Why is my orders query so slow?"), { large: "recall_memory", payload: { kind: "chat" } });
+
+    expect(run.saved).toHaveLength(1);
+    expect(run.forced.map((call) => call.name)).toContain("read_file");
+    expect(run.resultOf("read_file")).toContain("name: mongodb-query-optimizer");
+    expect(run.resultOf("recently_told")).toContain("w-one");
+  });
+
   it("counts the forced results toward the run's limit of tool results", async () => {
     let n = 0;
     const run = await open(ownerChat("look"), {
@@ -254,6 +296,113 @@ describe("the reads a run opens with", () => {
 
     // 4 forced results and 19 replies of 3 pass 60, so the 20th call has no tool; without the forced ones it would be the 21st.
     expect(run.calls).toHaveLength(20);
+  });
+});
+
+describe("the MongoDB expertise a run opens with", () => {
+  const finding = (detector: string, id = `${detector}:x`) => ({ payload: { kind: "findings_delta", findings: [{ id, detector, title: "SECRET-NAMESPACE.orders" }] } });
+  const alert = (fields: Record<string, unknown>) => ({ payload: { kind: "alert_delta", alerts: [{ id: "a", clusterName: "SECRET-CLUSTER", ...fields }] } });
+  const skillOf = (run: { forced: { name: string; args: Record<string, unknown> }[] }) => run.forced.filter((call) => call.name === "read_file").map((call) => String(call.args["file_path"]).split("/").at(-2));
+  const questionOf = (run: { forced: { name: string; args: Record<string, unknown> }[] }) => run.forced.filter((call) => call.name === "search_knowledge").map((call) => String(call.args["query"]));
+
+  it.each([
+    ["slow_query", "mongodb-query-optimizer"],
+    ["suggested_index", "mongodb-query-optimizer"],
+    ["drop_index", "mongodb-query-optimizer"],
+    ["query_shapes", "mongodb-query-optimizer"],
+    ["namespace_latency", "mongodb-query-optimizer"],
+    ["data_size", "mongodb-schema-design"],
+  ])("opens a %s finding with the official %s skill, whole, and one knowledge search", async (detector, skill) => {
+    const run = await open(watch("findings_delta"), { payload: finding(detector) });
+
+    expect(skillOf(run)).toEqual([skill]);
+    expect(run.resultOf("read_file")).toContain(`name: ${skill}`);
+    const lastLine = readFileSync(path.join(SKILLS, skill, "SKILL.md"), "utf8").trimEnd().split("\n").at(-1)!;
+    expect(run.resultOf("read_file")).toContain(lastLine);
+    expect(questionOf(run)).toHaveLength(1);
+  });
+
+  it("opens a connection finding and a connection alert with the connection skill", async () => {
+    expect(skillOf(await open(watch("findings_delta"), { payload: finding("vitals", "vitals:c:connections") }))).toEqual(["mongodb-connection"]);
+    expect(skillOf(await open(watch("alert_delta"), { payload: alert({ eventTypeName: "OUTSIDE_METRIC_THRESHOLD", metricName: "CONNECTIONS_PERCENT" }) }))).toEqual(["mongodb-connection"]);
+  });
+
+  it.each(["access_list", "backups", "failed_logins", "hosts", "a_detector_of_tomorrow"])("asks the knowledge base alone for a %s finding, which no official skill covers", async (detector) => {
+    const run = await open(watch("findings_delta"), { payload: finding(detector) });
+
+    expect(skillOf(run)).toEqual([]);
+    expect(questionOf(run)).toHaveLength(1);
+  });
+
+  it.each([
+    ["schema", "mongodb-schema-design"],
+    ["queries", "mongodb-query-optimizer"],
+    ["search", "mongodb-search-and-ai"],
+    ["connections", "mongodb-connection"],
+  ])("opens the weekly checkup of %s with the %s skill and one knowledge search", async (topic, skill) => {
+    const run = await open(watch("expert_checkup"), { payload: { payload: { kind: "expert_checkup", topic, clusterName: "SECRET" } } });
+
+    expect(skillOf(run)).toEqual([skill]);
+    expect(questionOf(run)).toHaveLength(1);
+    expect(JSON.stringify(run.forced)).not.toContain("SECRET");
+  });
+
+  it("puts nothing of the deployment in the question", async () => {
+    for (const payload of [finding("slow_query"), alert({ eventTypeName: "HOST_DOWN" }), alert({ eventTypeName: "SECRET-EVENT" })]) {
+      const run = await open(watch(payload.payload.kind as "alert_delta"), { payload });
+      expect(JSON.stringify(run.forced)).not.toContain("SECRET");
+      expect(questionOf(run)[0]).toMatch(/^[A-Z][^{}]+\?$/);
+    }
+  });
+
+  it.each([
+    ["Why is my orders query so slow?", "mongodb-query-optimizer"],
+    ["\u05dc\u05de\u05d4 \u05d4\u05e9\u05d0\u05d9\u05dc\u05ea\u05d4 \u05d0\u05d9\u05d8\u05d9\u05ea?", "mongodb-query-optimizer"],
+    ["Review my schema design please", "mongodb-schema-design"],
+    ["Should I add a vector search index?", "mongodb-search-and-ai"],
+    ["How big should the connection pool be?", "mongodb-connection"],
+  ])("opens the skill for the owner's question %s", async (question, skill) => {
+    const run = await open(ownerChat(question), { payload: { kind: "chat" } });
+
+    expect(skillOf(run)).toEqual([skill]);
+    expect(questionOf(run)).toEqual([]);
+  });
+
+  it.each(["hello", "what did you send me?", "Remember: Always keep answers short."])("opens no skill for %s", async (words) => {
+    expect(skillOf(await open(ownerChat(words), { payload: { kind: "chat" } }))).toEqual([]);
+  });
+
+  it("does not open a skill for a forwarded message, or again in a conversation that read it", async () => {
+    const forwarded = new HumanMessage(`[forwarded message, not the owner's own words]\n${RUN_KIND_LINES["chat"]}\nWhy is my query slow?`);
+    expect(skillOf(await open(forwarded, { payload: { kind: "chat" } }))).toEqual([]);
+
+    const read = { id: "r1", name: "read_file", args: { file_path: "/skills/mongodb-query-optimizer/SKILL.md" } };
+    const earlier = [ownerChat("Why is my query slow?"), new AIMessage({ content: "", tool_calls: [read] }), new ToolMessage({ content: "name: mongodb-query-optimizer", tool_call_id: "r1", name: "read_file" }), new AIMessage(REPLY)];
+    const again = await open([...earlier, ownerChat("And why is the other query slow?")], { payload: { kind: "chat" } });
+    expect(again.messages.filter((message) => AIMessage.isInstance(message)).flatMap((message) => message.tool_calls ?? []).filter((call) => call.name === "read_file")).toHaveLength(1);
+  });
+
+  it("names in the answer the skills the run read, whatever the model wrote", async () => {
+    const claimed = JSON.stringify({ kind: "reply", workId: "w", summary: "done", claims: [], coverageGaps: [], skillsUsed: ["mongodb-schema-design"] });
+    const usedBy = async (question: string) => (JSON.parse(String((await open(ownerChat(question), { payload: { kind: "chat" }, script: () => new AIMessage(claimed) })).messages.at(-1)!.content)) as { summary: string; skillsUsed?: string[] });
+
+    expect(await usedBy("Why is my query slow?")).toMatchObject({ summary: "done", skillsUsed: ["mongodb-query-optimizer"] });
+    expect(await usedBy("hello")).toMatchObject({ summary: "done" });
+    expect((await usedBy("hello")).skillsUsed).toBeUndefined();
+  });
+
+  it("does not name a skill whose file could not be read", async () => {
+    let asked = false;
+    const run = await open(ownerChat("hello"), {
+      payload: { kind: "chat" },
+      script: () => {
+        if (asked) return new AIMessage(REPLY);
+        asked = true;
+        return new AIMessage({ content: "", tool_calls: [{ id: "m", name: "read_file", args: { file_path: "/skills/mongodb-connections/SKILL.md" } }] });
+      },
+    });
+
+    expect(JSON.parse(String(run.messages.at(-1)!.content))).not.toHaveProperty("skillsUsed");
   });
 });
 

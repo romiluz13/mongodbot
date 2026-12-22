@@ -136,7 +136,7 @@ function gatedWith({ settings = ALL_ON, answers = {} } = {}) {
   return { gated: createGatedGate({ runnerDir, scope: SCOPE, read }), runnerDir, reads, write };
 }
 
-function setup({ indexes, sentinel = async () => ({ verdict: "allow", reason: "scratch database, additive" }), execute, seed = [proposal()], scope = SCOPE, logger, rows = [], trust = trustWith(rows), now = () => new Date("2026-12-02T10:05:00Z"), gated = gatedWith().gated } = {}) {
+function setup({ indexes, sentinel = async () => ({ verdict: "allow", reason: "scratch database, additive" }), execute, seed = [proposal()], scope = SCOPE, logger, rows = [], trust = trustWith(rows), now = () => new Date("2026-12-02T10:05:00Z"), gated = gatedWith().gated, sampleProof } = {}) {
   const { db, store } = fakeDb();
   store.write_approvals.push(...seed.map((doc) => structuredClone(doc)));
   store.telegram.push(...rows.map((row) => structuredClone(row)));
@@ -144,6 +144,7 @@ function setup({ indexes, sentinel = async () => ({ verdict: "allow", reason: "s
   const executor = { execute: execute ?? (async (call) => (calls.push(call), { ok: true, text: "Created collection gate_probe" })), count: async () => ({ ok: true, matched: 1, total: 5 }), ...(indexes ? { indexes } : {}) };
   const sentinelCalls = [];
   const gate = createWriteGate({
+    sampleProof,
     db,
     entryOf: (name) => ENTRIES.find((entry) => entry.name === name && entry.class === "write"),
     scope,
@@ -2233,4 +2234,24 @@ test("a built index says it will be followed up, and only one the follow-up cove
   assert.strictEqual(await built(classic, false), "Index result");
   assert.strictEqual(await built({ ...classic, database: "mongodbot_scratch" }), "Index result");
   assert.strictEqual(await built({ ...classic, definition: [{ type: "search", definition: {} }] }), "Index result");
+});
+
+test("an index the Sentinel allows is tried on a sample before the card opens, and only where the owner turned that on", async () => {
+  const index = () => proposal({ tool: "create-index", arguments: { database: "shopdb", collection: "orders", definition: [{ type: "classic", keys: { a: 1 } }] }, target: { ...TARGET, database: "shopdb" }, expectedEffect: "Speeds up a lookup" });
+  const line = { label: "Tried on a sample", text: "On 1,000 documents of shopdb.orders ..." };
+  const tried = [];
+  const sampleProof = async (record) => (tried.push(record._id), line);
+  const on = setup({ seed: [index()], sampleProof, execute: async () => ({ ok: true, text: "built" }) });
+  const digest = await toAwaiting(on);
+  assert.deepStrictEqual((await on.gate.list())[0].highlights, [line]);
+  assert.strictEqual((await on.gate.approve("w-1", digest)).view.status, "executed");
+  assert.deepStrictEqual(tried, ["w-1"]);
+
+  const off = setup({ seed: [index()] });
+  await toAwaiting(off);
+  assert.deepStrictEqual((await off.gate.list())[0].highlights, []);
+
+  const refused = setup({ seed: [index()], sampleProof, sentinel: async () => ({ verdict: "refuse", reason: "no" }) });
+  await refused.gate.reviewPending();
+  assert.strictEqual(tried.length, 1);
 });

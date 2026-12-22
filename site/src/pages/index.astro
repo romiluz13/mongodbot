@@ -48,6 +48,7 @@ const fallback = {
     <header class="top wrap">
       <a class="brand" href={base}><Mark /> <span>{copy.name}</span></a>
       <nav aria-label={copy.nav.label}>
+        <a href={base + "demo/"}>{copy.nav.demo}</a>
         <a href="#quickstart">{copy.nav.quickstart}</a>
         <a href="#leaves">{copy.nav.leaves}</a>
         <a href="#status">{copy.nav.status}</a>
@@ -69,6 +70,7 @@ const fallback = {
             <p class="lede">{hero.promise.text}</p>
             <p class="buttons">
               <a class="action" href="#quickstart">{hero.action}</a>
+              <a class="action quiet" href={base + "demo/"}>{hero.demo}</a>
               {repository && <a class="action quiet" href={repository}>{hero.source}</a>}
             </p>
             <p class="small">{day.missed.text}</p>

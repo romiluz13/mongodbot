@@ -23,7 +23,8 @@ import { createMiddleware, type AgentMiddleware } from "langchain";
 import { SCHEDULED_KINDS, askedInOf } from "./chatRun.js";
 import { MONGODB_DOCS_FETCH_TOOL } from "./docsAndWeb.js";
 import { afterLastHumanMessage } from "./evidenceLedger.js";
-import { DEPLOYMENT_FACTS_TOOL, runKindOf } from "./factSheet.js";
+import { runKindOf } from "./factSheet.js";
+import { FACT_TOOLS } from "./factTools.js";
 import { ACKNOWLEDGE_FINDING_TOOL, LIST_FINDINGS_TOOL, SNOOZE_FINDING_TOOL } from "./findingsTools.js";
 import { SAVED_PREFERENCES_TOOL } from "./preferenceTools.js";
 import { PROPOSE_WRITE_TOOL } from "./writeProposal.js";
@@ -53,7 +54,7 @@ export const WATCH_RUN_TOOLS = [
   SEARCH_KNOWLEDGE_TOOL_NAME,
   "list_knowledge_sources",
   MONGODB_DOCS_FETCH_TOOL,
-  DEPLOYMENT_FACTS_TOOL,
+  ...FACT_TOOLS,
   LIST_FINDINGS_TOOL,
   ACKNOWLEDGE_FINDING_TOOL,
   SNOOZE_FINDING_TOOL,

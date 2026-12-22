@@ -51,8 +51,7 @@ const isRecord = (value: unknown): value is Payload =>
  * local orchestration engine 0.11.16 hands it the caller's payload one level
  * down, as `{payload: {kind, workId}}`, so both shapes are read.
  */
-function callerPayload(input: Parameters<typeof prepareAgentInput>[0]): Payload | undefined {
-  const outer = (input as { payload?: unknown }).payload;
+export function callerPayload(outer: unknown): Payload | undefined {
   if (!isRecord(outer)) return undefined;
   const inner = outer["payload"];
   return isRecord(inner) ? { ...outer, ...inner } : outer;
@@ -60,7 +59,7 @@ function callerPayload(input: Parameters<typeof prepareAgentInput>[0]): Payload 
 
 const KEY_CHARS = 200;
 const boundedKey = (value: unknown): string | undefined => (typeof value === "string" && value !== "" && value.length <= KEY_CHARS ? value : undefined);
-export const SCHEDULED_KINDS: ReadonlySet<unknown> = new Set(["alert_delta", "findings_delta", "fix_cards"]);
+export const SCHEDULED_KINDS: ReadonlySet<unknown> = new Set(["alert_delta", "findings_delta", "fix_cards", "expert_checkup"]);
 
 export interface AskedIn {
   readonly kind: string;
@@ -69,7 +68,7 @@ export interface AskedIn {
 
 /** Which run this is, from the request payload the caller started it with: the model has no say in it. */
 export function askedInOf(payload: unknown): AskedIn | undefined {
-  const caller = callerPayload({ payload } as unknown as Parameters<typeof prepareAgentInput>[0]);
+  const caller = callerPayload(payload);
   const kind = caller?.["kind"];
   if (typeof kind !== "string" || !Object.hasOwn(RUN_KIND_LINES, kind)) return undefined;
   const workId = boundedKey(caller?.["workId"]);
@@ -83,14 +82,16 @@ export const RUN_KIND_LINES: Readonly<Record<string, string>> = {
   // The whole task is in this line, so that the runs that never prepare a card carry none of it.
   fix_cards:
     "[scheduled watch run to prepare fix cards: the message lists indexes Atlas suggested; its numbers came from outside this run, so measure before you state them. For each, read the collection's indexes and size and explain the query when you can. When the gain is worth what every write to that collection then costs, call propose_write once with create-index and exactly the suggested keys, and say in expectedEffect the expected gain, the write cost and why you recommend it, in at most three short sentences. When it is not worth it, propose nothing and say skip it, and why, in one line. End with a finding or unavailable]",
+  expert_checkup:
+    "[scheduled watch run, the weekly expert checkup: the message names one topic, and MongoDB's own skill for it is already read. Compare the watched database with that skill: read the collections, their schema, indexes and sizes, and explain a query where it helps, starting with the largest or busiest. Look for what works today and will not at ten times the size, not only for faults. Confirm each improvement in MongoDB's documentation. Change nothing and call propose_write for nothing. End with a finding. Its summary is one to three lines, one improvement a line, the most valuable first: the collection or setting, what to change, and the measured reason, under 250 characters a line. When nothing is worth the owner's time the summary is exactly: No improvement needed. Then claim what you measured. End unavailable when you could not read enough to judge]",
   chat: "[chat message: end with a reply or unavailable]",
 };
 
 /**
  * Whether this run's session ends with its turn. The release is an allowlist
  * : a watch run, whose
- * payload `kind` is exactly `"alert_delta"`, `"findings_delta"` or `"fix_cards"`
- * (the daily advisor's runs), and a chat run whose payload `lastTurn` is
+ * payload `kind` is exactly `"alert_delta"`, `"findings_delta"`, `"fix_cards"` or
+ * `"expert_checkup"` (the daily advisor's runs), and a chat run whose payload `lastTurn` is
  * `true` (the poll marks the last turn of a conversation) ask the
  * platform to finish their session. The gate and the advisor invoke the agent once per work item on a
  * session id they mint per work (atlas-app lib/gate/gateCore.js,
@@ -113,7 +114,7 @@ export const RUN_KIND_LINES: Readonly<Record<string, string>> = {
 export function finishesSession(
   input: Parameters<typeof prepareAgentInput>[0],
 ): boolean {
-  const payload = callerPayload(input);
+  const payload = callerPayload((input as { payload?: unknown }).payload);
   const kind = payload?.["kind"];
   if (kind === "chat") return payload?.["lastTurn"] === true;
   return SCHEDULED_KINDS.has(kind);
@@ -222,7 +223,7 @@ export const prepareMongoDBotInput: typeof prepareAgentInput = (
   options,
 ) => {
   const graphInput = prepareAgentInput(input, ctx, options);
-  const payload = callerPayload(input);
+  const payload = callerPayload((input as { payload?: unknown }).payload);
   const notOwner = NOT_OWNER.flatMap(([flag, line]) =>
     payload?.[flag] === undefined ? [] : [line],
   );

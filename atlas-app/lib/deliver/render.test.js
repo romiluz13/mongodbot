@@ -276,3 +276,12 @@ test("a page reached twice is listed once, with its title whichever source came 
     assert.match(text, /\[DOCUMENTED\] c \(from TTL Indexes - https:\/\/www\.mongodb\.com\/docs\/manual\/core\/index-ttl\)$/m, text);
   }
 });
+
+test("an answer ends with the MongoDB skills the run read, and says nothing when it read none", () => {
+  const rendered = (skillsUsed) => renderResult({ resultKind: "reply", unsolicited: false, result: result("reply", skillsUsed ? { skillsUsed } : {}) }, {});
+  assert.ok(rendered(["mongodb-query-optimizer"]).endsWith("\n\nMongoDB skill used: query optimizer"), rendered(["mongodb-query-optimizer"]));
+  assert.ok(rendered(["mongodb-search-and-ai", "mongodb"]).endsWith("\n\nMongoDB skills used: search and ai, MongoDB basics"));
+  assert.doesNotMatch(rendered(), /skill/);
+  const full = renderResult({ resultKind: "reply", unsolicited: false, result: result("reply", { summary: "x".repeat(4090), skillsUsed: ["mongodb"] }) }, {});
+  assert.ok(full.length <= 4096);
+});

@@ -17,6 +17,7 @@ const CONNECTION_ID = /"connectionId"\s*:\s*"([^"\\]+)"/;
 const FOUND = /Found (\d+) documents in the collection/;
 // Asked per page; the server may cap it lower, and the next page starts after the last id either way.
 const IDS_PAGE = 1000;
+const SAMPLE_BYTES = 4 * 1024 * 1024;
 const LOST = " It may or may not have reached the server; check before proposing it again.";
 // The BSON types an _id can have, in comparison order (MongoDB Manual, reference/bson-type-comparison-order).
 const ID_ORDER = [["minKey"], ["null"], ["number"], ["symbol", "string"], ["object"], ["binData"], ["objectId"], ["bool"], ["date"], ["timestamp"], ["javascript"], ["javascriptWithScope"], ["maxKey"]];
@@ -191,6 +192,17 @@ export function createMcpWriter({ url, tokenUrl, clientId, clientSecret, fetch: 
           return { ok: false, reason: shown(err.message) };
         }
       },
+      // The first documents a plain find gives, with only the projected fields; the server may give fewer. Resolves
+      // { ok, documents } or { ok: false } without a reason, which could quote a document.
+      async sample({ database, collection, projection, limit }) {
+        try {
+          const result = await callTool("find", { database, collection, connectionId, filter: {}, projection, limit, responseBytesLimit: SAMPLE_BYTES });
+          const documents = result?.structuredContent?.documents;
+          return result?.isError !== true && Array.isArray(documents) ? { ok: true, documents } : { ok: false };
+        } catch {
+          return { ok: false };
+        }
+      },
       // The _id of every document the filter selects, up to the first page that goes past `most`. `unbindable` says why
       // the documents cannot be named by their ids at all, which no second read changes.
       async ids({ database, collection, filter, most }) {
@@ -239,6 +251,10 @@ export function createMcpWriter({ url, tokenUrl, clientId, clientSecret, fetch: 
     async indexes(call) {
       const session = await open(call.target);
       return session.ok ? session.indexes(call) : session;
+    },
+    async sample(call) {
+      const session = await open(call.target);
+      return session.ok ? session.sample(call) : { ok: false };
     },
     // One read tool, for what the gate must know about Atlas before and after a gated write. Resolves
     // { ok, structured, text } or { ok: false, reason }. list-databases is asked by cluster ({ projectId, clusterName }):

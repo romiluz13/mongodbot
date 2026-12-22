@@ -21,9 +21,10 @@ export const schedule = {
 export const rows = [
   { id: "alerts", when: "every 5 minutes", what: "open Atlas alerts" },
   { id: "sweep", when: "at minutes 2 and 32", what: "Atlas events, cluster vitals, backups, node checks, bursts of failed logins, Atlas secrets about to expire" },
-  { id: "advisor", when: "06:45 in your zone", what: "suggested and unused indexes, slow queries, query shapes, alert settings, IP access list, database users, database sizes" },
+  { id: "advisor", when: "06:45 in your zone", what: "suggested and unused indexes, slow queries, query shapes, a disk on course to reach 90% within 30 days, alert settings, IP access list, database users, database sizes" },
   { id: "brief", when: "07:00 in your zone", what: "a morning brief, including the Atlas alerts still open and what it could not read and why" },
   { id: "followup", when: "a day after you approve an index", what: "whether slow queries on the index's first field became fewer, told in the next morning brief" },
+  { id: "checkup", when: "06:45, Sunday to Wednesday, if you turn it on", what: "an expert checkup of one subject: schema, queries, search or connections" },
   { id: "deadman", when: "hourly", what: "a message if the 5-minute check has stopped while the runner is still running" },
   { id: "chat", when: "every minute", what: "your chat messages" },
 ];

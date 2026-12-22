@@ -784,3 +784,21 @@ test("a run that prepares fix cards and fails sends the owner to the chat page, 
   assert.match(h.outbox()[0].text, /A card it had already prepared is on the chat page; for another, ask me in chat\.$/);
   assert.doesNotMatch(h.outbox()[0].text, /alert in Atlas/);
 });
+
+test("a checkup's result waits for the morning brief: it is stored and never queued on its own, not by the repair either", async () => {
+  const h = harness({ rows: [alertRow({ kind: "findings_delta", checkup: "schema", alertLine: "Weekly checkup: schema design" })], answers: { "exec-a1": execution({ result: finding() }) } });
+  await h.run();
+  await h.run();
+  const stored = h.collections.work.docs[0];
+  assert.strictEqual(stored.status, "succeeded");
+  assert.strictEqual(stored.result.kind, "finding");
+  assert.strictEqual(h.collections.outbox.docs.length, 0);
+});
+
+test("a checkup that ended with an error is told, without sending the owner to an alert", async () => {
+  const h = harness({ rows: [alertRow({ kind: "findings_delta", checkup: "schema", alertLine: "Weekly checkup: schema design" })], answers: { "exec-a1": execution({ status: "error", error: "boom" }) } });
+  await h.run();
+  assert.strictEqual(h.outbox().length, 1);
+  assert.match(h.outbox()[0].text, /next week/);
+  assert.doesNotMatch(h.outbox()[0].text, /alert in Atlas/);
+});

@@ -32,6 +32,15 @@
           "minLength": 1,
           "maxLength": 800
         },
+        "skillsUsed": {
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
         "claims": {
           "minItems": 1,
           "maxItems": 8,
@@ -150,6 +159,15 @@
           "minLength": 1,
           "maxLength": 800
         },
+        "skillsUsed": {
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
         "claims": {
           "maxItems": 8,
           "type": "array",
@@ -266,6 +284,15 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 800
+        },
+        "skillsUsed": {
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
         },
         "claims": {
           "maxItems": 0,

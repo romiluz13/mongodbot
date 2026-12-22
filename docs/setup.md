@@ -51,6 +51,8 @@ What it holds to:
 - On Linux with systemd it turns on lingering (`loginctl enable-linger`) and checks it, so MongoDBot keeps running after you log out; if it cannot, it gives you the command. Elsewhere you start the runner yourself, and closing that terminal stops it.
 - It shows the time zone it detected: press Enter to keep it or type another IANA name. The 07:00 brief and quiet hours follow it.
 - With full control it asks whether MongoDBot may prepare fix cards for suggested indexes once a day (no unless you say yes). Nothing runs until you press Approve.
+- With full control it asks whether MongoDBot may try a proposed index on a sample of your documents, copied into the memory of this machine (no unless you say yes).
+- It asks whether MongoDBot may run a weekly expert checkup (no unless you say yes).
 - It does not ask for the [removal sign-in](owner-acts.md#create-the-removal-credential), which is optional.
 - It ends with the command that shows your private chat link, without printing the link.
 

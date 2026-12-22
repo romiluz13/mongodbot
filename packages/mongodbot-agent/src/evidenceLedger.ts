@@ -49,7 +49,7 @@ import { SEARCH_KNOWLEDGE_TOOL_NAME } from "@mongodb-js/atlas-agents-core";
 
 import { RUN_KIND_LINES, RUN_MARKER } from "./chatRun.js";
 import { MONGODB_DOCS_FETCH_TOOL, WEB_SEARCH_TOOL, DOCS_FETCH_CAP_CHARS } from "./docsAndWeb.js";
-import { DEPLOYMENT_FACTS_TOOL } from "./factSheet.js";
+import { FACT_TOOLS } from "./factTools.js";
 import { FINDINGS_TOOLS, FINDINGS_WRITE_TOOLS } from "./findingsTools.js";
 import { returnsTheModelsWords } from "./operationRegistry.js";
 import { FORGET_PREFERENCE_TOOL, PREFERENCE_FORM_MISSING, PREFERENCE_NOT_REMOVED, PREFERENCE_NOT_SAVED, PREFERENCE_REMOVED, PREFERENCE_REPLACED, PREFERENCE_SAVED, PREFERENCE_SIMILAR, REMEMBER_PREFERENCE_TOOL, SAVED_PREFERENCES_TOOL } from "./preferenceTools.js";
@@ -354,13 +354,13 @@ export function enveloped(message: ToolMessage): string {
 }
 
 /**
- * A findings tool, deployment_facts and propose_write answer a refusal or an
+ * A findings tool, deployment_facts, what_changed and propose_write answer a refusal or an
  * unreachable database as an ordinary result, `{"ok":false,...}` (they never
  * throw), so it counts as a failed call here: a refusal is not a reading of the
  * findings or the record, and not a recorded proposal.
  */
 function refusedByFindingsTool(tool: string, content: MessageContent): boolean {
-  if (!FINDINGS_TOOLS.includes(tool) && tool !== DEPLOYMENT_FACTS_TOOL && tool !== PROPOSE_WRITE_TOOL && tool !== MONGODB_DOCS_FETCH_TOOL && tool !== WEB_SEARCH_TOOL && tool !== LOCAL_SERVER_TOOL && tool !== CLUSTER_METRICS_TOOL) {
+  if (!FINDINGS_TOOLS.includes(tool) && !FACT_TOOLS.includes(tool) && tool !== PROPOSE_WRITE_TOOL && tool !== MONGODB_DOCS_FETCH_TOOL && tool !== WEB_SEARCH_TOOL && tool !== LOCAL_SERVER_TOOL && tool !== CLUSTER_METRICS_TOOL) {
     return false;
   }
   try {

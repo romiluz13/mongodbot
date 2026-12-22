@@ -696,6 +696,41 @@ describe("the summary comes early enough, and keeps what the run needs (C1)", ()
   });
 });
 
+describe("a summary leaves room to work", () => {
+  // Live on 2026-12-22 the summaries of one run grew from 20,000 to 50,000 characters, and each one set off the next.
+  it("does not summarize again at every step when the model writes an ever longer summary", async () => {
+    const ALERTS = "mongodb__atlas_list_alerts";
+    let written = 0;
+    const model = new ScriptedModel(
+      ({ messages }) => (results(messages).length > 0 || written > 0) && model.calls.length > 24 ? new AIMessage(REPLY) : call(`g${model.calls.length}`, ALERTS, { projectId: config.watchedTarget.projectId }),
+      () => {
+        written += 1;
+        return `THE-QUESTION\n${`- E000000000000 reading ${"r".repeat(80)}\n`.repeat(200 + written * 100)}THE-OPEN-STEPS`;
+      },
+    );
+    const agent = ship(model, [...shippedTools().filter((item) => item.name !== ALERTS), fakeTool(ALERTS, () => "open alert;".repeat(700))]);
+
+    await agent.ask("go");
+
+    const event = (await agent.state()).values["_summarizationEvent"] as { summaryMessage: { content: string } };
+    expect(written).toBeGreaterThan(1);
+    expect(written).toBeLessThanOrEqual(4);
+    expect(event.summaryMessage.content.length).toBeLessThan(17_000);
+    expect(event.summaryMessage.content).toContain("THE-QUESTION");
+    expect(event.summaryMessage.content).toContain("THE-OPEN-STEPS");
+    expect(event.summaryMessage.content).toContain("</summary>");
+    expect(event.summaryMessage.content).toMatch(/left out here/);
+  });
+
+  it("asks for a summary of a stated size, without the same reading twice", async () => {
+    const model: ScriptedModel = new ScriptedModel(() => (model.summaryPrompts.length > 0 || model.calls.length > 30 ? new AIMessage(REPLY) : call(`s${model.calls.length}`, "search_knowledge")));
+    await ship(model, [fakeTool("search_knowledge", () => "page;".repeat(3000))]).ask("go");
+
+    expect(model.summaryPrompts[0]).toMatch(/at most 12,000 characters/);
+    expect(model.summaryPrompts[0]).toMatch(/same thing was read more than once/);
+  });
+});
+
 describe("a run has a limit, and still ends with an answer (C4)", () => {
   const forever = (tool = "search_knowledge", perReply = 1) => {
     let n = 0;
@@ -1042,7 +1077,7 @@ describe("a read moved to a file still counts for the next one", () => {
       server("mongodb__count", { count: 7 }),
       server("mongodb__aggregate", { documents: [{ ns: "shop.orders", count: 50 }], count: 1, appliedLimits: [] }),
     ]);
-    await agent.send([new HumanMessage({ content: "why is it slow?", additional_kwargs: { mongodbotRun: { kind: "chat" } } })]);
+    await agent.send([new HumanMessage({ content: "how many are open?", additional_kwargs: { mongodbotRun: { kind: "chat" } } })]);
     return { reached, moved };
   }
 

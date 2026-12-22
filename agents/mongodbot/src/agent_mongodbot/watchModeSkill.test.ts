@@ -108,7 +108,7 @@ describe("the watch-mode skill", () => {
 
   it("names every tool MongoDBot registers itself, so R7 excludes none of them", () => {
     const r7 = body.match(/\*\*R7\. The live list wins\.\*\* ([^\n]*)/)?.[1] ?? "";
-    for (const name of ["deployment_facts", "recently_told", "list_findings", "acknowledge_finding", "snooze_finding", "list_ping_record", "forget_ping_record", "remember_preference", "forget_preference", "propose_write", "mongodb_docs_fetch", "web_search"]) {
+    for (const name of ["deployment_facts", "what_changed", "recently_told", "list_findings", "acknowledge_finding", "snooze_finding", "list_ping_record", "forget_ping_record", "remember_preference", "forget_preference", "propose_write", "mongodb_docs_fetch", "web_search"]) {
       expect(r7, name).toContain(`\`${name}\``);
     }
     expect(r7).toContain("`recently_told` is MongoDBot's own record of what it sent unasked, called for you at the start of a chat and never citable");

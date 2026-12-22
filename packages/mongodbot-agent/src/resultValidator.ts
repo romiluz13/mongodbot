@@ -59,7 +59,8 @@ import {
   type MongoDBotClaimSource,
   type MongoDBotResult,
 } from "./resultContract.js";
-import { DEPLOYMENT_FACTS_TOOL } from "./factSheet.js";
+import { skillsReadInRun } from "./expertOpening.js";
+import { DEPLOYMENT_FACTS_TOOL, FACT_TOOLS } from "./factTools.js";
 import { FINDINGS_TOOLS } from "./findingsTools.js";
 import { PING_RECORD_TOOLS } from "./pingRecord.js";
 import { localStamp, resolveOwner, type Owner } from "./owner.js";
@@ -185,7 +186,7 @@ function workIdOf(candidate: Record<string, unknown>): string {
 }
 
 // What MongoDBot recorded itself, earlier or as this run started: citable, but not a reading of the deployment now.
-const OWN_RECORDS: ReadonlySet<string> = new Set([DEPLOYMENT_FACTS_TOOL, ...FINDINGS_TOOLS, ...PING_RECORD_TOOLS]);
+const OWN_RECORDS: ReadonlySet<string> = new Set([...FACT_TOOLS, ...FINDINGS_TOOLS, ...PING_RECORD_TOOLS]);
 const isLiveReading = (record: EvidenceRecord | undefined): boolean => record?.kind === "observation" && !OWN_RECORDS.has(record.tool);
 
 const MORE_GAPS = /^(\d+) more coverage gaps not shown$/;
@@ -1129,7 +1130,13 @@ export function boundedResultMiddleware(owner?: Owner, standingGaps: readonly st
         return message;
       }
       const checked = validateResult(textOf(message.content), evidenceFromMessages(messages), owner);
-      const result = standingGaps.length === 0 ? checked : { ...checked, coverageGaps: boundGaps([...standingGaps, ...checked.coverageGaps]) };
+      const { skillsUsed: _modelSkills, ...bare } = checked;
+      const read = skillsReadInRun(messages).slice(0, RESULT_LIMITS.skillsUsed);
+      const result = {
+        ...bare,
+        ...(read.length === 0 ? {} : { skillsUsed: read }),
+        ...(standingGaps.length === 0 ? {} : { coverageGaps: boundGaps([...standingGaps, ...checked.coverageGaps]) }),
+      };
       return new AIMessage({
         id: message.id,
         name: message.name,

@@ -66,7 +66,8 @@ export function dropTokenVariables(env, dir) {
 // values.json is a flat map of Value name to value (the shapes of atlas-app/values/*.json). Keys that start with _ are
 // runner settings: _telegram is "stand-in" (the default) or "real", _scratchDatabases lists the databases besides the
 // watched one that a write may name, _memoryCanary (off by default) has the runner write one exchange a day to the
-// memory server to see that it is still extracted, which costs a model call, _secretEnv names the
+// memory server to see that it is still extracted, which costs a model call, _sampleProof (off by default) has it try a proposed
+// index on a sample of the collection in a throwaway container (sampleProof.mjs), _secretEnv names the
 // environment variable that holds each secret, _telegramNotify has fixed notice lines sent to a real Telegram chat beside the
 // local chat page (telegramNotify.mjs), _stack overrides what
 // the stack's containers report. The secrets come from the environment that --env-file filled, except the _telegramNotify token,
@@ -109,6 +110,8 @@ export function loadConfig(env = process.env, dir = LOCAL_DIR, { needSecrets = t
   if (!["real", "stand-in"].includes(telegram)) throw new Error(file + ': _telegram must be "stand-in" or "real"');
   const memoryCanary = all._memoryCanary ?? false;
   if (typeof memoryCanary !== "boolean") throw new Error(file + ": _memoryCanary must be true or false");
+  const sampleProof = all._sampleProof ?? false;
+  if (typeof sampleProof !== "boolean") throw new Error(file + ": _sampleProof must be true or false");
   let notify = null;
   if (all._telegramNotify !== undefined) {
     if (telegram !== "stand-in") throw new Error(file + ': _telegramNotify works only with the local chat page: remove it, or set "_telegram" to "stand-in"');
@@ -131,5 +134,5 @@ export function loadConfig(env = process.env, dir = LOCAL_DIR, { needSecrets = t
   pollIdentity(values.gateConfig, values.pollConfig);
   zonedGateConfig(values.gateConfig);
   if (needSecrets && !secrets.telegramBotToken) throw new Error("the Telegram bot token is not set: put " + secretEnv.telegramBotToken + " in " + path.join(dir, "secrets.env"));
-  return { values, secrets, notify, writeGate, localServer, secretEnv, telegram, memoryCanary, writes: all._writes !== false, stack: all._stack ?? {}, scratchDatabases: all._scratchDatabases, signalReader: Boolean(secrets.atlasSignalClientSecret) };
+  return { values, secrets, notify, writeGate, localServer, secretEnv, telegram, memoryCanary, sampleProof, writes: all._writes !== false, stack: all._stack ?? {}, scratchDatabases: all._scratchDatabases, signalReader: Boolean(secrets.atlasSignalClientSecret) };
 }

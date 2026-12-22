@@ -1304,3 +1304,14 @@ test("a finished index follow-up is told first and once, and a brief that stoppe
   assert.strictEqual((await stopped.tick()).cause, "already_queued");
   assert.strictEqual(stopped.collections.followUps.docs[0].toldAt.getTime(), BRIEF_TIME);
 });
+
+test("the checkup's improvements stand after what is new, and the brief is not quiet when they are all it has", async () => {
+  const h = harness();
+  const checkup = { _id: "work-checkup-1", kind: "findings_delta", checkup: "schema", status: "succeeded", succeededAt: new Date(BRIEF_TIME - 600000), result: { kind: "finding", summary: "orders: cap the events array.\nusers: drop the copied address." } };
+  await h.collections.work.insertOne(checkup);
+  await h.tick();
+  assert.strictEqual(h.briefText(), "Morning brief, cluster1:\nCheckup of schema design: orders: cap the events array.\nCheckup of schema design: users: drop the copied address.");
+  h.clock.t += DAY;
+  await h.tick();
+  assert.doesNotMatch(h.briefNotices()[1].text, /Checkup/);
+});

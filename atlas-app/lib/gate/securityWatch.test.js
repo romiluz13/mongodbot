@@ -50,6 +50,15 @@ function harness(options) {
       if (env.usersFailure) return fail(env.usersFailure);
       return { ok: true, body: { results: clone(env.users), totalCount: env.users.length } };
     },
+    async getCluster() {
+      return { ok: true, body: { replicationSpecs: [] } };
+    },
+    async listGroupProcesses() {
+      return { ok: true, body: { results: [{ id: "h:27017", userAlias: "cluster1-shard-00-00.abcde.mongodb.net", typeName: "REPLICA_PRIMARY" }] } };
+    },
+    async getProcessDiskMeasurements() {
+      return { ok: true, body: { measurements: [] } };
+    },
     async listClusters() {
       if (env.clustersFailure) return fail(env.clustersFailure);
       return { ok: true, body: { results: env.clusters.map((name) => ({ name })), totalCount: env.clusters.length } };

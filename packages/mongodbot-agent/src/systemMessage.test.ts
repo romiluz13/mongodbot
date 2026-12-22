@@ -214,7 +214,7 @@ describe("system prompt", () => {
     expect(prompt).toContain("The official MongoDB skills (mongodb-query-optimizer, mongodb-schema-design");
     // A schema question was once answered from a documentation search alone, its matching skill listed and never read.
     expect(prompt).toContain(
-      "read the one whose description matches the owner's question, in a chat or a run, before you search the documentation or answer, also when the question needs no read of the deployment",
+      "read the one whose description matches the owner's question, in a chat or a run (not again when the run opened with it), before you search the documentation or answer, also when the question needs no read of the deployment",
     );
     expect(prompt).toContain("mongodb-mcp-tools lists every MongoDB MCP tool");
     expect(prompt).toContain(

@@ -5,6 +5,7 @@ const { applyDetectorRun } = require("./findingsCore");
 const { recordFacts } = require("./gateShared");
 const { tellFindings } = require("./findingsTell");
 const { startFixRun } = require("./fixCards");
+const { startCheckup } = require("./expertCheckup");
 const { READ_ONLY, OBSERVABILITY, blindSpot, recordBlindSpots } = require("./blindSpots");
 const { DETECTOR: DROP_INDEX, detectDropIndexes, describeDropIndexResolution } = require("./dropIndexDetector");
 const { DETECTOR: SUGGESTED_INDEX, detectSuggestedIndexes, describeSuggestedIndexResolution } = require("./suggestedIndexDetector");
@@ -12,6 +13,7 @@ const { DETECTOR: SLOW_QUERY, readSlowQueries, detectSlowQueries, describeSlowQu
 
 const { SECURITY_DETECTORS } = require("./securityDetectors");
 const { dataSizeDetector } = require("./dataSizeDetector");
+const { diskForecastDetector } = require("./diskForecastDetector");
 const { INSIGHT_DETECTORS } = require("./insightDetectors");
 const { namespaceDetector } = require("./namespaceDetector");
 
@@ -48,7 +50,7 @@ const DETECTORS = [
     detect: detectSlowQueries,
     describeResolution: describeSlowQueryResolution,
   },
-].concat(SECURITY_DETECTORS, [dataSizeDetector], INSIGHT_DETECTORS, [namespaceDetector]);
+].concat(SECURITY_DETECTORS, [dataSizeDetector, diskForecastDetector], INSIGHT_DETECTORS, [namespaceDetector]);
 
 function readDetail(read) {
   const detail = { kind: read.kind };
@@ -159,6 +161,9 @@ async function runOnce(deps) {
       if (woke.workId && deps.daily && deps.daily.date) await collections.work.updateOne({ _id: woke.workId }, { $set: { dayRunsAgain: deps.daily.again } });
     }
   }
+  // Last, so that what the owner must hear of today is started first.
+  const checkup = await startCheckup(deps, config, at);
+  if (checkup) tick.checkup = { workId: checkup.workId, cause: checkup.cause, outcome: checkup.outcome || null };
   await collections.advisorTicks.insertOne(tick);
   return tick;
 }

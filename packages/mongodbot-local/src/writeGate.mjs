@@ -9,6 +9,7 @@ import { GATED_WRITE_TOOLS } from "./gatedScope.mjs";
 import { createLocalGate } from "./localGate.mjs";
 import { LOCAL_ENTRIES, LOCAL_WRITE_TOOLS } from "./localScope.mjs";
 import { createMcpWriter } from "./mcpClient.mjs";
+import { createSampleProof } from "./sampleProof.mjs";
 import { createRemovals, isRemoval, REMOVAL_ENTRIES } from "./removals.mjs";
 import { localDir } from "./runnerDir.mjs";
 import { createSentinel } from "./sentinel.mjs";
@@ -28,7 +29,7 @@ const MESSAGES = "telegram";
 // A message older than a conversation's idle limit belongs to another talk (atlas-app pollCore chatIdleMinutes).
 const SAME_TALK_SECONDS = 30 * 60;
 const ACCEPTED_MESSAGE = ["dispatched", "done"];
-const WATCH_KINDS = ["findings_delta", "alert_delta", "fix_cards"];
+const WATCH_KINDS = ["findings_delta", "alert_delta", "fix_cards", "expert_checkup"];
 const WATCH_REQUEST = { note: "Proposed during a scheduled watch run. No message of yours asked for it." };
 const OWN_MESSAGE_ONLY = "runs only when your own message in this chat asked for it: not a scheduled run, a forwarded message, a message through a bot or a test message";
 const NOT_OWNERS_WORDS = "a removal " + OWN_MESSAGE_ONLY;
@@ -179,7 +180,7 @@ function sentinelTarget({ tool, arguments: args, target }) {
 
 // Facts the owner must not miss on a card: what a new user may do, and where.
 function highlightsOf(record, masked) {
-  if (isRemoval(record.tool) || Object.hasOwn(FILTERED_TOOLS, record.tool) || GATED_WRITE_TOOLS.has(record.tool) || LOCAL_WRITE_TOOLS.has(record.tool) || record.tool === "drop-index") return record.preview?.highlights ?? [];
+  if (isRemoval(record.tool) || Object.hasOwn(FILTERED_TOOLS, record.tool) || GATED_WRITE_TOOLS.has(record.tool) || LOCAL_WRITE_TOOLS.has(record.tool) || record.tool === "drop-index" || record.tool === "create-index") return record.preview?.highlights ?? [];
   if (record.tool !== USER_TOOL) return [];
   const password = { label: "Password", text: "None is proposed. What the server answers is shown once on this page after you approve, and is not stored: be ready to copy it." };
   return [
@@ -460,7 +461,7 @@ function createFilteredWrites({ executor, scope, entryOf, trust, keepHistory, cl
   return { countOf, openFor, runFiltered };
 }
 
-export function createWriteGate({ db, entryOf: catalogueEntry, scope, sentinel, executor, cannotRun, removals, gated, local, trust, chatId, clock = {}, now = () => new Date(), logger = { log() {} } }) {
+export function createWriteGate({ db, entryOf: catalogueEntry, scope, sentinel, executor, cannotRun, removals, gated, local, sampleProof, trust, chatId, clock = {}, now = () => new Date(), logger = { log() {} } }) {
   const entryOf = (name) => (isRemoval(name) ? REMOVAL_ENTRIES[name] : LOCAL_WRITE_TOOLS.has(name) ? LOCAL_ENTRIES[name] : catalogueEntry(name));
   const approvals = db.collection(APPROVALS);
   const audit = db.collection(AUDIT);
@@ -811,6 +812,7 @@ export function createWriteGate({ db, entryOf: catalogueEntry, scope, sentinel, 
     const answer = await sentinel.review({ proposal: forSentinel, entry });
     if (!answer || !["allow", "refuse"].includes(answer.verdict) || typeof answer.reason !== "string" || answer.reason === "") throw new Error("the Sentinel gave no usable verdict");
     const verdict = { verdict: answer.verdict, reason: clip(answer.reason).slice(0, 500) };
+    if (verdict.verdict === "allow" && claimed.tool === "create-index" && sampleProof) claimed = { ...claimed, preview: { highlights: [await sampleProof(claimed)] } };
     const stamped = { ...verdict, at: now() };
     const digest = digestOf(decisionContent(claimed, verdict));
     const reviewed = { ...claimed, digest, sentinel: stamped };
@@ -1171,7 +1173,7 @@ function credentialWarning(keys) {
 // The gate as the runner runs it: the catalogue gives the Sentinel each tool's entry, the keys come from loadConfig's
 // `writeGate`. With neither model key no proposal is reviewed, so none can be approved; without the write
 // credential an approved write is refused with the reason and nothing is sent.
-export function assembleWriteGate({ db, catalogue, scope, chatId, keys, writes = true, trust, signal = null, clock, fetch, logger, secretsFile = "secrets.env", runnerDir = localDir(process.env), localServer, protectedPorts }) {
+export function assembleWriteGate({ db, catalogue, scope, chatId, keys, writes = true, trust, signal = null, clock, fetch, logger, secretsFile = "secrets.env", runnerDir = localDir(process.env), localServer, protectedPorts, sampleProof = false }) {
   const entryOf = (name) => catalogue.tools.find((tool) => tool.name === name && tool.class === "write");
   const sentinel = keys.anthropicApiKey || keys.geminiApiKey ? createSentinel({ apiKey: keys.anthropicApiKey, backupApiKey: keys.geminiApiKey, fetch }) : null;
   const configured = writes && Boolean(keys.writeClientId && keys.writeClientSecret);
@@ -1186,7 +1188,7 @@ export function assembleWriteGate({ db, catalogue, scope, chatId, keys, writes =
   // The switches and the record of created resources are files of the runner directory.
   const gated = scope && createGatedGate({ runnerDir, scope, read: executor ? executor.read : async () => ({ ok: false, reason: cannotRun }), computeAutoScaling: removals.computeAutoScaling });
   const local = writes && scope && localServer && createLocalGate({ server: localServer, gated, protectedPorts });
-  const gate = createWriteGate({ db, entryOf, scope, sentinel, executor, cannotRun, removals, gated, local, trust, chatId, clock, logger });
+  const gate = createWriteGate({ db, entryOf, scope, sentinel, executor, cannotRun, removals, gated, local, sampleProof: sampleProof && executor ? createSampleProof({ sample: executor.sample, indexes: executor.indexes, logger }) : undefined, trust, chatId, clock, logger });
   const off = hasWrite ? null : !writes ? "you chose no changes in setup" : (warning ?? "no ATLAS_MCP_WRITE_CLIENT_ID/SECRET");
   return { ...gate, warning, off, keys: { sentinel: sentinel !== null, mcp: hasWrite }, stop: () => gated?.stop() };
 }

@@ -27,7 +27,7 @@ const missed = claim(
 export const copy = {
   name: "MongoDBot",
   title: "MongoDBot — Your always-on MongoDB engineer.",
-  nav: { label: "Sections", quickstart: "Quickstart", leaves: "What leaves your machine", status: "Status", source: "Source" },
+  nav: { label: "Sections", demo: "Demo day", quickstart: "Quickstart", leaves: "What leaves your machine", status: "Status", source: "Source" },
   skip: "Skip to content",
 
   art: {
@@ -48,6 +48,7 @@ export const copy = {
       "changes nothing in it until you approve",
     ),
     source: "View on GitHub",
+    demo: "Try an invented day",
     watchHeading: "Awake on a schedule",
     headline: claim(
       "It watches your Atlas project and changes nothing in it until you approve.",
@@ -141,6 +142,44 @@ to 2 in the 24 h after.`,
     heading: "New in MongoDBot",
     intro: "What it learned to do lately, and where each one stops.",
     items: [
+      {
+        title: "Reads the MongoDB skill first",
+        summary: claim(
+          "A diagnosis starts from MongoDB's own skill for the subject and a search of its knowledge base. The answer names the skills it read.",
+          "A diagnosis opens with the [MongoDB skill](https://github.com/mongodb/agent-skills) for its subject and a search of the MongoDB knowledge base, both made by the code, and the answer names the skills it read.",
+        ),
+      },
+      {
+        title: "Sees a full disk coming",
+        summary: claim(
+          "It warns when a node's disk is on course to reach 90% within 30 days.",
+          "a disk on course to reach 90% within 30 days",
+        ),
+      },
+      {
+        title: "Answers “what changed?”",
+        summary: claim(
+          "It lists the findings, Atlas events and approved changes of the last hours, up to a week. An alert's diagnosis opens with that list.",
+          "it lists the findings, Atlas events and approved changes of the last hours, up to a week",
+          "an alert's diagnosis opens with that list",
+        ),
+      },
+      {
+        title: "Checks up on your design weekly",
+        summary: claim(
+          "Turn it on for one subject a morning, Sunday to Wednesday: schema, queries, search and connections. The brief gives each in at most three lines.",
+          "MongoDBot checks one subject, in turn schema, queries, search and connections, against the matching MongoDB skill, and the brief gives the result in at most three lines",
+        ),
+      },
+      {
+        title: "Tries an index before you decide",
+        summary: claim(
+          "Turn it on and the card shows the query plan with and without the index, on up to 1,000 sampled documents in your machine's memory. It shows the plan, not the speed.",
+          "the card says what the query plan was without the index and with it",
+          "of up to 1,000 documents of that collection",
+          "What it does not show: speed.",
+        ),
+      },
       {
         title: "Tells you if the index helped",
         summary: claim(

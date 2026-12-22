@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { SEARCH_KNOWLEDGE_TOOL_NAME } from "@mongodb-js/atlas-agents-core";
 
 import { MONGODB_DOCS_FETCH_TOOL, WEB_SEARCH_TOOL } from "./docsAndWeb.js";
-import { DEPLOYMENT_FACTS_TOOL } from "./factSheet.js";
+import { DEPLOYMENT_FACTS_TOOL, WHAT_CHANGED_TOOL } from "./factSheet.js";
 import { FINDINGS_TOOLS } from "./findingsTools.js";
 import { LOCAL_SERVER_TOOL } from "./localTools.js";
 import { MEMORY_CONTEXT_TOOL, MEMORY_EPISODES_TOOL, RECENTLY_TOLD_TOOL } from "./memoryTools.js";
@@ -23,6 +23,7 @@ const ALL_KNOWN_TOOLS = new Set<string>([
   MONGODB_DOCS_FETCH_TOOL,
   WEB_SEARCH_TOOL,
   DEPLOYMENT_FACTS_TOOL,
+  WHAT_CHANGED_TOOL,
   ...FINDINGS_TOOLS,
   PROPOSE_WRITE_TOOL,
   LOCAL_SERVER_TOOL,

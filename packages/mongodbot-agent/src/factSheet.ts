@@ -26,18 +26,20 @@
 
 import { createHash } from "node:crypto";
 
-import { AIMessage, HumanMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import { createMiddleware, type AgentMiddleware } from "langchain";
 import { MongoClient } from "mongodb";
 import { z } from "zod/v4";
 
-import { RUN_KIND_LINES, RUN_MARKER } from "./chatRun.js";
+import { RUN_KIND_LINES, RUN_MARKER, SCHEDULED_KINDS } from "./chatRun.js";
+import { chatOpening, expertCalls, scheduledOpening } from "./expertOpening.js";
+import { DEPLOYMENT_FACTS_TOOL, WHAT_CHANGED_TOOL } from "./factTools.js";
 import { refusal, type FindingsToolHost } from "./findingsTools.js";
 import { MEMORY_CONTEXT_TOOL, RECENTLY_TOLD_TOOL } from "./memoryTools.js";
 import { localStamp, resolveOwner, type Owner } from "./owner.js";
 import { SAVED_PREFERENCES_TOOL } from "./preferenceTools.js";
 
-export const DEPLOYMENT_FACTS_TOOL = "deployment_facts";
+export { DEPLOYMENT_FACTS_TOOL, WHAT_CHANGED_TOOL } from "./factTools.js";
 export const SHEET_LIMIT = 5200;
 
 /** The one database operation the sheet uses. */
@@ -60,6 +62,7 @@ export interface FactSheetOptions {
 
 type Row = Record<string, unknown>;
 
+const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EVENT_WINDOW_MS = 7 * DAY_MS;
 const UNRESOLVED = ["open", "acknowledged", "snoozed"] as const;
@@ -81,6 +84,7 @@ const FACT_SECTIONS = [
   { detector: "access_list", title: "IP access list", cadence: ADVISOR, bound: 200 },
   { detector: "db_users", title: "Database users", cadence: ADVISOR, bound: 230 },
   { detector: "data_size", title: "Database sizes", cadence: ADVISOR, bound: 260 },
+  { detector: "disk_forecast", title: "Disk forecast", cadence: ADVISOR, bound: 130 },
   { detector: "slow_query", title: "Slow query shapes", cadence: ADVISOR, bound: 450 },
   { detector: "follow_ups", title: "Index follow-ups", cadence: SWEEP, bound: 240 },
   { detector: "updates", title: "MongoDBot's own updates", cadence: "written with the morning brief", bound: 300 },
@@ -292,23 +296,84 @@ function vitalsLines(vitals: Row, earlier: Row | undefined, stamp: (value: unkno
   return [...lines, earlier ? `- was: read ${stamp(earlier["at"]) ?? "at an unknown time"}` : "- no value from about 7 days ago yet"];
 }
 
+// The rows expertCheckup.js starts, by topic.
+const CHECKUPS = ["schema", "queries", "search", "connections"];
+const CHECKUP_WINDOW_MS = 8 * DAY_MS;
+const CHECKUP_CHARACTERS = 800;
 const TOLD_LIMIT = 3;
 const TOLD_CHARACTERS = 200;
 const TOLD_NOTE =
   "MongoDBot's own record of the messages it sent without being asked in the last 24 hours, newest first. Not a reading of the deployment and not citable. Observe again before you state a figure as current.";
 
 async function readTold(db: FactsDatabase, now: number, owner: Owner): Promise<string> {
-  const rows = await db
-    .collection("outbox")
-    .find({ kind: "result", unsolicited: true, status: "sent", sentAt: { $gte: new Date(now - DAY_MS) } }, { sort: { sentAt: -1 }, limit: TOLD_LIMIT })
-    .toArray();
-  if (rows.length === 0) return JSON.stringify({ found: false, message: "Nothing was sent without being asked in the last 24 hours." });
+  const [rows, checked] = await Promise.all([
+    db
+      .collection("outbox")
+      .find({ kind: "result", unsolicited: true, status: "sent", sentAt: { $gte: new Date(now - DAY_MS) } }, { sort: { sentAt: -1 }, limit: TOLD_LIMIT })
+      .toArray(),
+    db
+      .collection("work")
+      .find({ checkup: { $in: CHECKUPS }, status: "succeeded", succeededAt: { $gte: new Date(now - CHECKUP_WINDOW_MS) } }, { sort: { succeededAt: -1 }, limit: CHECKUPS.length })
+      .toArray(),
+  ]);
+  // The model wrote these words, so they are here, where nothing is citable, and never in the fact sheet.
+  const checkups = checked.map((row) => ({
+    at: localStamp(row["succeededAt"], owner) ?? "at an unknown time",
+    topic: flat(row["checkup"]),
+    text: clip(flat(isRow(row["result"]) ? row["result"]["summary"] : ""), CHECKUP_CHARACTERS),
+  }));
+  if (rows.length === 0 && checkups.length === 0) return JSON.stringify({ found: false, message: "Nothing was sent without being asked in the last 24 hours." });
   const sent = rows.map((row) => {
     const result = row["result"];
     const words = [row["alertLine"], isRow(result) ? result["summary"] : undefined].filter((part) => typeof part === "string" && part !== "").join(": ");
     return { at: localStamp(row["sentAt"], owner) ?? "at an unknown time", workId: flat(row["workId"]), text: clip(flat(words), TOLD_CHARACTERS) };
   });
-  return JSON.stringify({ found: true, note: TOLD_NOTE, sent });
+  return JSON.stringify({ found: true, note: TOLD_NOTE, sent, ...(checkups.length === 0 ? {} : { weeklyCheckups: checkups }) });
+}
+
+const CHANGED_READ = 200;
+const CHANGED_CHARACTERS = 4_500;
+const CHANGED_LINE = 220;
+const CHANGED_NOTE =
+  "MongoDBot's own record of what changed, oldest first. A finding's time is when MongoDBot's check saw it, which can be up to a day after it began. The order in time is not a cause: name a change as the cause only as INFERRED, with what would disprove it.";
+
+async function readChanged(db: FactsDatabase, now: number, hours: number, owner: Owner): Promise<string> {
+  const since = new Date(now - hours * HOUR_MS);
+  const newest = (name: string, field: string, filter: Row = {}) => db.collection(name).find({ ...filter, [field]: { $gte: since } }, { sort: { [field]: -1 }, limit: CHANGED_READ }).toArray();
+  const [opened, resolved, events, decided, updates] = await Promise.all([
+    newest("findings", "firstSeen", { detector: { $nin: ["events"] } }),
+    newest("findings", "resolvedAt", { detector: { $nin: ["events"] } }),
+    newest("findings", "lastSeen", { detector: "events" }),
+    newest("write_approvals", "decidedAt", { status: { $in: ["executed", "failed"] } }),
+    newest("maintenance_runs", "finished", { applied: true }),
+  ]);
+  const titleOf = (finding: Row) => flat(finding["title"]).replace(/ Fix: .*$/, "");
+  const all = [
+    ...opened.map((finding) => [finding["firstSeen"], `finding opened (${flat(finding["severity"])}): ${titleOf(finding)}`] as const),
+    ...resolved.map((finding) => {
+      const observed = isRow(finding["resolution"]) ? finding["resolution"]["observed"] : undefined;
+      return [finding["resolvedAt"], `finding resolved (${flat(finding["severity"])}): ${titleOf(finding)}${typeof observed === "string" ? `; now ${flat(observed)}` : ""}`] as const;
+    }),
+    ...events.map((event) => [event["lastSeen"], `Atlas event: ${titleOf(event)}`] as const),
+    // Never the model-written effect: in a later run it would be citable as a measurement.
+    ...decided.map((card) => {
+      const parts = [isRow(card["target"]) ? card["target"]["database"] : undefined, isRow(card["arguments"]) ? card["arguments"]["collection"] : undefined];
+      const where = parts.filter((part) => typeof part === "string" && part !== "").map(flat).join(".");
+      return [card["decidedAt"], `approved change ${flat(card["tool"])}${where === "" ? "" : ` on ${where}`}: ${flat(card["status"])}`] as const;
+    }),
+    ...updates.map((run) => [run["finished"], `MongoDBot's update of its own software: ${flat(run["outcome"])}`] as const),
+  ].sort(([a], [b]) => (b as Date).getTime() - (a as Date).getTime());
+  const window = `the last ${hours} hour${hours === 1 ? "" : "s"}`;
+  if (all.length === 0) return JSON.stringify({ found: false, message: `MongoDBot recorded no change in ${window}. A change nothing watches for is not in this record.` });
+  const changes: { at: string; what: string }[] = [];
+  let room = CHANGED_CHARACTERS;
+  for (const [when, what] of all) {
+    const change = { at: localStamp(when, owner) ?? "at an unknown time", what: clip(what, CHANGED_LINE) };
+    room -= JSON.stringify(change).length + 1;
+    if (room < 0) break;
+    changes.unshift(change);
+  }
+  return JSON.stringify({ found: true, note: CHANGED_NOTE, window, changes, ...(changes.length < all.length ? { notShown: all.length - changes.length } : {}) });
 }
 
 export function registerFactSheetTool(app: FindingsToolHost, options: FactSheetOptions = {}): void {
@@ -345,10 +410,20 @@ export function registerFactSheetTool(app: FindingsToolHost, options: FactSheetO
     name: RECENTLY_TOLD_TOOL,
     onUnknownOutcome: "rerun",
     description:
-      `The last ${TOLD_LIMIT} messages MongoDBot sent ${owner.name} without being asked in the last 24 hours, each with its local time, work id and first ${TOLD_CHARACTERS} characters. Read-only. A record of what was said, never a reading of the deployment and never citable.`,
+      `The last ${TOLD_LIMIT} messages MongoDBot sent ${owner.name} without being asked in the last 24 hours, each with its local time, work id and first ${TOLD_CHARACTERS} characters, and what the weekly expert checkups of the last 8 days advised. Read-only. A record of what was said, never a reading of the deployment and never citable.`,
     schema: z.object({}),
   })(async function recently_told(): Promise<string> {
     return fromRecord("The record of what was sent unasked", (db, at) => readTold(db, at, owner));
+  });
+
+  app.tool({
+    name: WHAT_CHANGED_TOOL,
+    onUnknownOutcome: "rerun",
+    description:
+      "What changed on the watched deployment in the last hours (1 to 168, 24 when not given), in time order: findings opened and resolved, Atlas events, approved changes that ran and MongoDBot's own updates. Read-only. MongoDBot's own record, not a new reading of the deployment.",
+    schema: z.object({ hours: z.number().int().min(1).max(168).default(24).describe("How many hours back to look") }),
+  })(async function what_changed({ hours = 24 }: { hours?: number }): Promise<string> {
+    return fromRecord("The record of changes", (db, at) => readChanged(db, at, hours, owner));
   });
 }
 
@@ -361,10 +436,12 @@ export function runKindOf(text: string): string | undefined {
   return Object.entries(RUN_KIND_LINES).find(([, words]) => words === line)?.[0];
 }
 
+const ownWords = (opener: HumanMessage): string => opener.text.replace(`${RUN_KIND_LINES["chat"]}\n`, "").trim();
+
 /** What to recall: the owner's own chat message, and their standing preferences when it holds no words. */
 function recallQuery(opener: HumanMessage, owner: Owner): string {
   const preferences = `${owner.possessive} standing preferences: what to watch, what to ignore and how to answer`;
-  const words = opener.text.replace(`${RUN_KIND_LINES["chat"]}\n`, "").trim().slice(0, QUERY_CHARACTERS);
+  const words = ownWords(opener).slice(0, QUERY_CHARACTERS);
   return words === "" ? preferences : words;
 }
 
@@ -373,8 +450,9 @@ function recallQuery(opener: HumanMessage, owner: Owner): string {
  * message and a jump to the tool node, so each is a tool activity like any the
  * model asks for (durable, traced and wrapped): the `deployment_facts` sheet,
  * in a chat a recall of what the owner asked about, in a chat and in a
- * scheduled run the preferences the owner saved, and in a chat what was sent
- * unasked. Only for the main agent, after the input refusal,
+ * scheduled run the preferences the owner saved, in a chat what was sent
+ * unasked, for an alert what changed in the last day, and the official MongoDB skill and knowledge search that fit the
+ * run's subject (expertOpening.ts). Only for the main agent, after the input refusal,
  * which ends a refused run before this runs.
  *
  * The jump returns to the agent loop, so a `beforeAgent` placed after this one
@@ -389,7 +467,9 @@ export function deploymentFactsMiddleware({
   recall = false,
   preferences = false,
   told = false,
+  changed = false,
   owner = resolveOwner(),
+  expert,
 }: {
   offered: boolean;
   /** Whether `recall_memory` is registered. */
@@ -398,8 +478,17 @@ export function deploymentFactsMiddleware({
   preferences?: boolean;
   /** Whether `recently_told` is registered. */
   told?: boolean;
+  /** Whether `what_changed` is registered. */
+  changed?: boolean;
   owner?: Owner;
+  /** Where the official skills are, whether `search_knowledge` is registered, and the payload that names a scheduled run's subject. */
+  expert?: { readonly skillFolder: string; readonly search: boolean; readonly currentPayload?: () => unknown };
 }): AgentMiddleware {
+  const openingOf = (opener: HumanMessage, earlier: readonly BaseMessage[], kind: string | undefined, ownChat: boolean) => {
+    if (expert === undefined) return [];
+    const opening = SCHEDULED_KINDS.has(kind) ? scheduledOpening(expert.currentPayload?.()) : ownChat ? chatOpening(ownWords(opener), earlier) : undefined;
+    return opening === undefined ? [] : expertCalls(opening, expert.skillFolder, expert.search);
+  };
   return createMiddleware({
     name: "deploymentFacts",
     beforeAgent: {
@@ -417,6 +506,8 @@ export function deploymentFactsMiddleware({
           // The only standing preferences a run follows; a scheduled run is never fed what the platform extracted from earlier runs, which can derive from text read off the watched cluster.
           ...(preferences && kind !== undefined ? [call("preferences", SAVED_PREFERENCES_TOOL)] : []),
           ...(told && kind === "chat" ? [call("told", RECENTLY_TOLD_TOOL)] : []),
+          ...(changed && kind === "alert_delta" ? [call("changed", WHAT_CHANGED_TOOL, { hours: 24 })] : []),
+          ...openingOf(opener, state.messages.slice(0, -1), kind, ownChat).map(({ prefix, name, args }) => call(prefix, name, args)),
         ];
         if (calls.length === 0) return undefined;
         return { messages: [new AIMessage({ id: `facts-${digest}`, content: "", tool_calls: calls })], jumpTo: "tools" as const };

@@ -1,0 +1,170 @@
+---
+import display from "@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2?url";
+import Mark from "../components/Mark.astro";
+import { copy } from "../data/copy.mjs";
+import { brief, briefAfterApprove, briefAfterReject, card } from "../data/demo.mjs";
+import { repository } from "../data/repository.mjs";
+import "../styles/global.css";
+import "../styles/demo.css";
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#001e2b" />
+    <title>One day with MongoDBot: an invented demo</title>
+    <meta name="description" content="An invented day: the morning brief, a fix card you approve or reject, and what MongoDBot tells you afterwards. No cluster is connected." />
+    <link rel="icon" href={base + "favicon.svg"} type="image/svg+xml" />
+    <link rel="preload" href={display} as="font" type="font/woff2" crossorigin />
+  </head>
+  <body class="night demo">
+    <a class="skip" href="#day">{copy.skip}</a>
+    <header class="demo-top">
+      <a class="brand" href={base}><Mark /> <span>{copy.name}</span></a>
+      <p class="demo-label">Invented demo, no cluster connected</p>
+    </header>
+
+    <main id="day" data-day data-state="waiting">
+      <h1>One day with MongoDBot</h1>
+      <ol class="rail" aria-label="The day">
+        <li data-rail="1">07:00 <span>Brief</span></li>
+        <li data-rail="2">07:02 <span>Card</span></li>
+        <li data-rail="3">07:03 <span>Answer</span></li>
+        <li data-rail="4">Later <span>Result</span></li>
+      </ol>
+
+      <section class="beat" data-beat="1" data-current aria-labelledby="beat1-h">
+        <h2 id="beat1-h" tabindex="-1">07:00. Your morning brief</h2>
+        <p class="story">One index suggestion came with a fix card, prepared at 06:45. That is a setting you turn on.</p>
+        <blockquote class="message" data-message="brief">{brief.map((line) => <p>{line}</p>)}</blockquote>
+        <p class="next"><button type="button" class="action js-only" data-go="2">Open the card</button></p>
+      </section>
+
+      <section class="beat" data-beat="2" aria-labelledby="beat2-h">
+        <h2 id="beat2-h" tabindex="-1">07:02. Read it, then decide</h2>
+        <p class="story">Inefficiency 12500: documents read for each one returned, by Performance Advisor's count.</p>
+        <article class="card review" data-part="card" aria-labelledby="card-h">
+          <h3 id="card-h">{card.title}</h3>
+          <p class="state">Waiting for your approval.</p>
+          <p>{card.summary}</p>
+          <p><strong>Where</strong> {card.where}</p>
+          <p><strong>Sentinel check: allow</strong> {card.sentinelReason}</p>
+          <p class="aside">{card.sentinel}</p>
+          <p><strong>What MongoDBot says it does</strong> {card.effect}</p>
+          <p><strong>Asked by</strong> {card.askedBy}</p>
+          <p class="command-label"><strong>Exact command</strong></p>
+          <pre aria-label="Exact command">{card.command}</pre>
+          <p class="running" role="status"><span>Running now.</span></p>
+          <div class="decide js-only">
+            <button type="button" class="reject" data-choose="reject">Reject</button>
+            <button type="button" class="approve-press" data-choose="approve">Approve</button>
+          </div>
+        </article>
+        <p class="small under">Demo: nothing is sent. <button type="button" class="back-link js-only" data-go="1">Back to the brief</button></p>
+      </section>
+
+      <section class="beat" data-beat="3" aria-labelledby="beat3-h">
+        <h2 id="beat3-h" tabindex="-1">07:03. Your answer</h2>
+        <div data-ending="approve">
+          <h3 class="no-js-only">If you press Approve</h3>
+          <p class="story">The index is built, with a write credential the agent never holds.</p>
+          <article class="card review done" data-part="done">
+            <h3>create-index ({card.id})</h3>
+            <p class="state">Done. The change ran once.</p>
+            <p><strong>Result</strong> {card.followNote}</p>
+          </article>
+          <div class="indexes">
+            <p>Indexes on shop.orders</p>
+            <ul>
+              <li><code>_id_</code></li>
+              <li class="built"><code>status_1_createdAt_-1</code> <span>new</span></li>
+            </ul>
+          </div>
+        </div>
+        <div data-ending="reject">
+          <h3 class="no-js-only">If you press Reject</h3>
+          <p class="story">Nothing in your Atlas project changed. MongoDBot does not prepare that card again.</p>
+          <article class="card review rejected" data-part="rejected">
+            <h3>create-index ({card.id})</h3>
+            <p class="state">Rejected. It did not run.</p>
+          </article>
+          <div class="indexes">
+            <p>Indexes on shop.orders</p>
+            <ul><li><code>_id_</code></li></ul>
+          </div>
+        </div>
+        <p class="next"><button type="button" class="action js-only" data-go="4">See what it says next</button></p>
+      </section>
+
+      <section class="beat" data-beat="4" aria-labelledby="beat4-h">
+        <h2 id="beat4-h" tabindex="-1">What you hear next</h2>
+        <div data-ending="approve">
+          <h3 class="no-js-only">If you pressed Approve</h3>
+          <p class="story">Two mornings later, 07:00. 24 hours of queries have to pass first, so the result comes in the first brief after that.</p>
+          <blockquote class="message" data-message="after-approve">{briefAfterApprove.map((line) => <p>{line}</p>)}</blockquote>
+        </div>
+        <div data-ending="reject">
+          <h3 class="no-js-only">If you pressed Reject</h3>
+          <p class="story">The next morning, 07:00. The suggestion is still listed.</p>
+          <blockquote class="message" data-message="after-reject">{briefAfterReject.map((line) => <p>{line}</p>)}</blockquote>
+        </div>
+        <div class="end">
+          <p>That was one invented day. Give MongoDBot a real one:</p>
+          {repository ? (
+            <p class="buttons">
+              <a class="action" href={repository + "#quickstart"}>Open the quick start</a>
+              <a href={repository + "#try-it-without-an-account"}>Try it without an account</a>
+            </p>
+          ) : (
+            <p>{copy.quickstart.noRepository}</p>
+          )}
+          <p class="next"><button type="button" class="back js-only" data-restart>Start the day again</button> <a href={base}>Back to the home page</a></p>
+        </div>
+      </section>
+    </main>
+
+    <script is:inline>
+      (() => {
+        const day = document.querySelector("[data-day]");
+        const all = (query) => [...day.querySelectorAll(query)];
+        let timer = 0;
+        const show = (beat, focus = true) => {
+          for (const section of all("[data-beat]")) section.toggleAttribute("data-current", section.dataset.beat === beat);
+          for (const step of all("[data-rail]")) step.toggleAttribute("aria-current", step.dataset.rail === beat);
+          if (!focus) return;
+          scrollTo(0, 0);
+          day.querySelector(`[data-beat="${beat}"] h2`).focus({ preventScroll: true });
+        };
+        const answer = (choice) => {
+          if (day.dataset.choice) return;
+          day.dataset.choice = choice;
+          if (choice === "reject") return show("3");
+          day.dataset.state = "running";
+          for (const button of all(".review button")) button.setAttribute("aria-disabled", "true");
+          timer = setTimeout(() => {
+            day.dataset.state = "done";
+            show("3");
+          }, 900);
+        };
+        day.addEventListener("click", (event) => {
+          const button = event.target.closest("button");
+          if (!button) return;
+          if (button.dataset.choose) answer(button.dataset.choose);
+          else if (button.dataset.go && day.dataset.state !== "running") show(button.dataset.go);
+          else if ("restart" in button.dataset) {
+            clearTimeout(timer);
+            delete day.dataset.choice;
+            day.dataset.state = "waiting";
+            for (const other of all("[aria-disabled]")) other.removeAttribute("aria-disabled");
+            show("1");
+          }
+        });
+        document.documentElement.classList.add("js");
+        show("1", false);
+      })();
+    </script>
+  </body>
+</html>

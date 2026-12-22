@@ -16,7 +16,7 @@ import { createTraceReader, describeShape, runContentIn, summariesIn, toolCallsI
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_BASE = "http://127.0.0.1:8791";
 const CATALOGUE = path.join(HERE, "..", "agents", "mongodbot", "mcp-tools.catalogue.json");
-const LOCAL_TOOLS = ["propose_write", "cluster_metrics", "mongodb_docs_fetch", "web_search", "list_findings", "deployment_facts", "list_ping_record", "search_knowledge", "list_knowledge_sources", "remember_preference", "forget_preference"];
+const LOCAL_TOOLS = ["propose_write", "cluster_metrics", "mongodb_docs_fetch", "web_search", "list_findings", "deployment_facts", "what_changed", "list_ping_record", "search_knowledge", "list_knowledge_sources", "remember_preference", "forget_preference"];
 // Spans reach the store up to a few seconds after their run ends, so an incomplete run is read again.
 const TRACE_LAG_MS = 3_000;
 const TRACE_READS = 4;

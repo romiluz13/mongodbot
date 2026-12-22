@@ -88,6 +88,7 @@ describe("what a busy run says it is doing", () => {
     expect(chunks).toEqual([
       ["step", "Reading Atlas: atlas_list_alerts"],
       ["step", "Searching the MongoDB knowledge base"],
+      ["step", "Reading MongoDB's mongodb-connection skill"],
       ["step", "A helper is observing"],
       ["step", "Reading Atlas: atlas_list_alerts"],
     ]);

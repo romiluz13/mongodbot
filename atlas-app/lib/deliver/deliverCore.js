@@ -14,8 +14,8 @@ function isDefiniteFailure(reply) {
   return typeof reply.errorCode === "number" && reply.errorCode >= 400 && reply.errorCode <= 499;
 }
 const CHAT_TURN_CAUSE = /^chat_turn_/;
-// The run that prepares fix cards may start in quiet hours, and nothing about it is worth waking the owner for.
-const FIX_RUN_CAUSE = /^fix_run_|:work-fixes-/;
+// The run that prepares fix cards and the weekly checkup may start in quiet hours, and nothing about them is worth waking the owner for.
+const MORNING_RUN_CAUSE = /^(fix_run|checkup)_|:work-(fixes|checkup)-/;
 // What MongoDBot says after the fact about time it missed: it can wait for morning, and belongs together.
 const CATCH_UP_CAUSE = /^(down|daily_skipped):/;
 
@@ -94,7 +94,7 @@ async function catchUp(deps, config, claim, at) {
 
 async function planNotice(deps, config, claim, at) {
   if (CATCH_UP_CAUSE.test(claim.cause || "")) return quiet(deps, config, at) ? { hold: "quiet_hours" } : catchUp(deps, config, claim, at);
-  if (FIX_RUN_CAUSE.test(claim.cause || "") && quiet(deps, config, at)) return { hold: "quiet_hours" };
+  if (MORNING_RUN_CAUSE.test(claim.cause || "") && quiet(deps, config, at)) return { hold: "quiet_hours" };
   if (CHAT_TURN_CAUSE.test(claim.cause || "")) {
     // lib/poll's chat-turn notices name the work row after the first colon; reconcile may have made it succeeded since.
     const workId = claim.cause.slice(claim.cause.indexOf(":") + 1);

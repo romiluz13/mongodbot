@@ -28,7 +28,7 @@ import {
   selectTools,
 } from "@mongodb-js/atlas-agents-core";
 
-import { DEPLOYMENT_FACTS_TOOL } from "./factSheet.js";
+import { FACT_TOOLS } from "./factTools.js";
 import { FINDINGS_TOOLS } from "./findingsTools.js";
 import { CLUSTER_METRICS_TOOL, LOCAL_SERVER_TOOL } from "./localTools.js";
 import { MEMORY_READ_TOOLS } from "./memoryTools.js";
@@ -246,14 +246,14 @@ export const BOUNDED_PROJECTION_REFUSED_FIELDS: ReadonlyMap<
 
 /**
  * The registry's tools and, when the runtime discovered them, the read-only
- * memory tools, the three findings tools, the fact sheet,
+ * memory tools, the three findings tools, the fact sheet, `what_changed`,
  * `remember_preference` and `forget_preference`.
  */
 const SELECTABLE_TOOLS: ReadonlySet<string> = new Set([
   ...READ_ONLY_MCP_TOOLS,
   ...MEMORY_READ_TOOLS,
   ...FINDINGS_TOOLS,
-  DEPLOYMENT_FACTS_TOOL,
+  ...FACT_TOOLS,
   ...PING_RECORD_TOOLS,
   REMEMBER_PREFERENCE_TOOL,
   FORGET_PREFERENCE_TOOL,

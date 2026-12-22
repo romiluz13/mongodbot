@@ -70,6 +70,7 @@ Holds no secrets. Start from [`values.example.json`](../packages/mongodbot-local
 | `gateConfig.timeZone` | an IANA zone name such as `UTC` or `Europe/Berlin`. The local runner accepts any. In the cloud the Functions accept only `UTC`, `Asia/Jerusalem`, or `utcOffsetMinutes`, a fixed offset that you change when your clocks change |
 | `gateConfig.interruptCriticalCapacity` | Off unless explicitly set to `true`. Guided setup asks once. During quiet hours, a fresh sweep with three consecutive critical five-minute readings on one node sends one short notice each time disk or connection usage becomes critical. Other findings wait until morning. Turn it off with `false` and restart the runner. |
 | `gateConfig.prepareFixCards` | optional, off unless `true`: once a day MongoDBot may prepare fix cards for suggested indexes. Nothing runs until you press Approve; it costs up to one extra model run a day. Guided setup asks with full control |
+| `gateConfig.expertCheckup` | optional, off unless `true`: at 06:45 from Sunday to Wednesday MongoDBot checks one subject, in turn schema, queries, search and connections, against the matching MongoDB skill, and the brief gives the result in at most three lines. Up to four extra model runs a week, within the daily budget. Guided setup asks |
 | `gateConfig.quietHours` | optional, for example `{ "start": "22:00", "end": "07:00" }` |
 | `gateConfig.dailyBudget` | optional: the daily cap on diagnoses you did not ask for (default 24) |
 | `gateConfig.agentUserId` | optional: the user id your memories and saved preferences are kept under (default `owner`) |
@@ -81,6 +82,7 @@ Holds no secrets. Start from [`values.example.json`](../packages/mongodbot-local
 | `_gatedWrites` | optional: the [spending switches](#spending-switches) |
 | `_localServer` | optional: `{"enabled": true}` switches on the [local MCP server](approvals.md#the-local-mcp-server) |
 | `_memoryCanary` | optional, `false` by default: the daily extraction test. Once a day the runner writes one short exchange to the memory server under a new memory user and looks 30 minutes later for any memory extracted from it; if none appears, the morning brief says the daily test of memory extraction failed. Each test costs an extraction model call on your key and leaves an episodic copy that [cannot be deleted](limits.md#what-it-cannot-delete). Restart the runner after changing it. Never run against a live memory server |
+| `_sampleProof` | optional, `false` by default: before an index card opens, the runner [tries the index on a sample](approvals.md#cards-for-indexes). It copies the indexed fields of up to 1,000 documents into the memory of this machine. Restart the runner after a change. Guided setup asks with full control |
 | `pollConfig.chatId`, `pollConfig.userId`, `telegramChatId` | `real` mode only |
 
 Keys that start with `_` are runner settings: `_stack` overrides the `projectId` or `playgroundUrl` that the runner reads from the stack's containers with `docker inspect`, and `_secretEnv` renames the variables that hold the Telegram token and the signal secret.

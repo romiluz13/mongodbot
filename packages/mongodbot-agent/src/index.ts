@@ -78,6 +78,7 @@ export {
 } from "./findingsTools.js";
 export {
   DEPLOYMENT_FACTS_TOOL,
+  WHAT_CHANGED_TOOL,
   registerFactSheetTool,
   type FactSheetOptions,
   type FactsDatabase,

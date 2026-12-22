@@ -46,9 +46,10 @@ Scheduled checks, a 07:00 morning brief and quiet hours. Checks run on your mach
 | --- | --- |
 | every 5 minutes | open Atlas alerts |
 | at minutes 2 and 32 | Atlas events, cluster vitals, backups, node checks, bursts of failed logins, Atlas secrets about to expire |
-| 06:45 in your zone | suggested and unused indexes, slow queries, query shapes, alert settings, IP access list, database users, database sizes |
+| 06:45 in your zone | suggested and unused indexes, slow queries, query shapes, a disk on course to reach 90% within 30 days, alert settings, IP access list, database users, database sizes |
 | 07:00 in your zone | a morning brief, including the Atlas alerts still open and what it could not read and why |
 | a day after you approve an index | whether slow queries on the index's first field became fewer, told in the next morning brief |
+| 06:45, Sunday to Wednesday, if you turn it on | an expert checkup of one subject: schema, queries, search or connections |
 | hourly | a message if the 5-minute check has stopped while the runner is still running |
 | every minute | your chat messages |
 
@@ -58,7 +59,7 @@ New alerts and findings wait during quiet hours (22:00 to 07:00 by default). You
 
 ### 🔍 Shows its evidence
 
-The agent (`claude-haiku-5-5`, or a Gemini model when you give only a Gemini key) looks at the one project, cluster and database you name, with read-only tools, the MongoDB documentation and, if you give it a key, web search from your own chat. A helper agent may do part of the reading. A claim is labelled measured or documented only if the results it cites, as far as the main agent was shown them, hold its figures; otherwise it is labelled inferred, so a sum or a conversion is inferred too. A figure elsewhere in the answer that no result of the run shows is named under "Not covered", and a finding's headline is replaced with one of its claims when it holds such a figure or when a claim was removed from the answer. The figure check compares digits, not meaning, and skips numbers written as words. Ask in your own chat how the cluster is doing and it reads live Atlas measurements node by node: CPU, memory, connections, operations, replication lag and disk, over the last hour, day or week.
+The agent (`claude-haiku-5-5`, or a Gemini model when you give only a Gemini key) looks at the one project, cluster and database you name, with read-only tools, the MongoDB documentation and, if you give it a key, web search from your own chat. A diagnosis opens with the [MongoDB skill](https://github.com/mongodb/agent-skills) for its subject and a search of the MongoDB knowledge base, both made by the code, and the answer names the skills it read. A helper agent may do part of the reading. A claim is labelled measured or documented only if the results it cites, as far as the main agent was shown them, hold its figures; otherwise it is labelled inferred, so a sum or a conversion is inferred too. A figure elsewhere in the answer that no result of the run shows is named under "Not covered", and a finding's headline is replaced with one of its claims when it holds such a figure or when a claim was removed from the answer. The figure check compares digits, not meaning, and skips numbers written as words. Ask in your own chat how the cluster is doing and it reads live Atlas measurements node by node: CPU, memory, connections, operations, replication lag and disk, over the last hour, day or week. Ask what changed and it lists the findings, Atlas events and approved changes of the last hours, up to a week; an alert's diagnosis opens with that list.
 
 > **Limit:** the check is that the cited evidence exists, not that the claim is right. Judge each claim from the evidence it cites.
 

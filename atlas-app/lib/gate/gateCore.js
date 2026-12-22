@@ -81,6 +81,7 @@ function normalizeConfig(raw) {
     timeZoneLabel: config.timeZoneLabel,
     interruptCriticalCapacity: config.interruptCriticalCapacity === true,
     prepareFixCards: config.prepareFixCards === true,
+    expertCheckup: config.expertCheckup === true,
     quietHours: config.quietHours || null,
   };
 }

@@ -6,6 +6,8 @@ import path from "node:path";
 import { ToolMessage } from "@langchain/core/messages";
 import { createFilesystemMiddleware, type BackendProtocolV2, type FilesystemMiddlewareOptions, type GrepMatch, type GrepResult, type ReadResult } from "deepagents";
 
+import { openingTurns } from "./openingTurns.js";
+
 const SAVED_RESULTS = "/large_tool_results/";
 const HISTORY = "conversation_history";
 const IN_SAVED_RESULTS = /(^|\/)large_tool_results\//;
@@ -234,17 +236,19 @@ function reworded(message: ToolMessage, reword: (text: string) => string): ToolM
   return new ToolMessage({ content, id, name, tool_call_id, status, artifact, metadata, additional_kwargs, response_metadata });
 }
 
-type WrapToolCall = (request: { toolCall: { name: string } }, handler: unknown) => Promise<unknown>;
+type WrapToolCall = (request: { toolCall: { id?: string; name: string } }, handler: unknown) => Promise<unknown>;
 
 /** deepagents' FilesystemMiddleware, under its own name, with notices that fit this agent: no tool it lacks, no wrong reason. */
 export function sandboxFilesystemMiddleware(options: FilesystemMiddlewareOptions) {
   const inner = createFilesystemMiddleware(options);
   const wrapToolCall = inner.wrapToolCall as WrapToolCall | undefined;
   if (typeof wrapToolCall !== "function") return inner;
+  // Here, because this is the outermost of the tool wrappers and moves a long result to a file itself.
+  const inTurn = openingTurns();
   return {
     ...inner,
     async wrapToolCall(...[request, handler]: Parameters<WrapToolCall>) {
-      const result = await wrapToolCall.call(inner, request, handler);
+      const result = await inTurn(request.toolCall.id, () => wrapToolCall.call(inner, request, handler));
       const reword = REWORDINGS[request.toolCall.name];
       return reword !== undefined && ToolMessage.isInstance(result) ? reworded(result, reword) : result;
     },

@@ -37,7 +37,8 @@ import {
 import type { MongoDBotConfig } from "./agentConfig.js";
 import { evidenceLedgerMiddleware } from "./evidenceLedger.js";
 import { resolveOwner } from "./owner.js";
-import { DEPLOYMENT_FACTS_TOOL, deploymentFactsMiddleware } from "./factSheet.js";
+import { deploymentFactsMiddleware } from "./factSheet.js";
+import { DEPLOYMENT_FACTS_TOOL, FACT_TOOLS } from "./factTools.js";
 import { FINDINGS_WRITE_TOOLS, LIST_FINDINGS_TOOL } from "./findingsTools.js";
 import { PING_RECORD_TOOLS } from "./pingRecord.js";
 import { FORGET_PREFERENCE_TOOL, REMEMBER_PREFERENCE_TOOL } from "./preferenceTools.js";
@@ -64,7 +65,7 @@ import { buildHelperSystemPrompt, buildSystemPrompt } from "./systemMessage.js";
 /**
  * The registry MCP tools whose successful result is a measurement. A
  * connection status is not one. Of the local tools,
- * `list_findings` and `deployment_facts` are: their
+ * `list_findings`, `deployment_facts` and `what_changed` are: their
  * results are MongoDBot's own record of what its earlier checks found,
  * citable for what the record says and not for the deployment's present
  * condition (systemMessage.ts says so). The two tools
@@ -77,7 +78,7 @@ export const OBSERVATION_RESULT_TOOLS: ReadonlySet<string> = new Set([
     (name) => name !== "mongodb__remote_atlas_connect",
   ),
   LIST_FINDINGS_TOOL,
-  DEPLOYMENT_FACTS_TOOL,
+  ...FACT_TOOLS,
   PROPOSE_WRITE_TOOL,
   LOCAL_SERVER_TOOL,
   CLUSTER_METRICS_TOOL,

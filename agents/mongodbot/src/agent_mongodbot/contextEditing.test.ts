@@ -163,7 +163,7 @@ describe("context editing on the request the tool pod sends", () => {
     const offered = [...new Set([...(harness.built!.options["tools"] as { name: string }[]).map((tool) => tool.name), "read_file", "grep", "task"])];
     const results = await Promise.all(offered.map((name, index) => ledgered(name, `toolu_${index}`)));
     const citable = results.filter((result) => String(result.content).includes('evidence-id="E')).map((result) => result.name!);
-    expect(citable).toEqual(expect.arrayContaining(["mongodb__find", "mongodb__aggregate", "search_knowledge", "mongodb_docs_fetch", "deployment_facts", "list_findings", "propose_write"]));
+    expect(citable).toEqual(expect.arrayContaining(["mongodb__find", "mongodb__aggregate", "search_knowledge", "mongodb_docs_fetch", "deployment_facts", "what_changed", "list_findings", "propose_write"]));
 
     const request = await sendAsTheToolPod(
       [

@@ -62,6 +62,7 @@ describe("onUnknownOutcome on every local tool", () => {
   it("reruns every tool that is a read or an idempotent write of MongoDBot's own record", () => {
     for (const name of [
       "deployment_facts",
+      "what_changed",
       "list_findings",
       "acknowledge_finding",
       "snooze_finding",
@@ -80,7 +81,7 @@ describe("onUnknownOutcome on every local tool", () => {
   });
 
   it("leaves no local tool on the platform default", () => {
-    expect(outcomes.size).toBe(15);
+    expect(outcomes.size).toBe(16);
     for (const [name, outcome] of outcomes) expect(["rerun", "fail"], name).toContain(outcome);
   });
 });

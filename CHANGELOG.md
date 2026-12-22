@@ -7,6 +7,12 @@ Changes that matter to someone who runs MongoDBot. No version has been released 
 ### Added
 
 - A day after you approve an index, a morning brief says once whether slow queries on its first field became fewer ([how it compares](docs/approvals.md)).
+- Each diagnosis opens with the MongoDB skill for its subject and a search of the MongoDB knowledge base, made by the code and not left to the model. The answer names the skills it read.
+- Disk forecast: a warning when a node's disk is on course to reach 90% within 30 days.
+- "What changed?" reads findings, Atlas events and approved changes of the last 1 to 168 hours, and an alert's diagnosis opens with it.
+- A weekly expert checkup of your schema, queries, search and connections, one subject a morning, off unless you turn it on.
+- A proposed index can be tried on a sample first, so the card shows the query plan before and after. Off unless you turn it on ([what it copies](docs/approvals.md)).
+- A page that plays one night with MongoDBot, on made-up data, in `site/`.
 - Fix cards for up to three suggested indexes, prepared by one run a day, off unless you turn it on. The brief names the cards that wait for you.
 - An opt-in short notice when sustained disk or connection usage becomes critical during quiet hours.
 - A preference can have a last day, `(until 2027-01-15)`; the list knows when each was saved, and saving names an older one on the same subject.

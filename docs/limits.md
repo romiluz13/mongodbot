@@ -109,7 +109,7 @@ None of these has run live: each is tested against stand-ins, rehearsed on a thr
 - Stop on a run that is executing. Stop calls the local playground's cancel route; the documented platform path answered 404 locally.
 - Clearing old tool results against the model provider, and interrupting one call of the docs reader or web search.
 - A real model choosing the newer [removal forms](operating.md#saved-preferences), and the Hebrew number words typed on a phone.
-- The [index follow-up](approvals.md) after a real build, the daily run that prepares fix cards, the short notice for critical disk or connection usage in quiet hours, and the brief's line for a weekly update that stopped.
+- The [index follow-up](approvals.md#cards-for-indexes) after a real build, the disk forecast on a disk that is really filling, the weekly expert checkup, [trying an index on a sample](approvals.md#cards-for-indexes) of a real collection, the daily run that prepares fix cards, the short notice for critical disk or connection usage in quiet hours, and the brief's line for a weekly update that stopped.
 - Correcting a stored answer by running setup again, and turning on lingering, on a real Linux host with the real Atlas CLI.
 - The [daily extraction test](configuration.md#valuesjson) and the [memory card](operating.md#copies-in-long-term-memory) against a live memory server.
 
@@ -140,6 +140,7 @@ You pay your own providers: Anthropic or Google, whichever model key you set, fo
 | --- | --- |
 | diagnoses you did not ask for | 24 a day (`gateConfig.dailyBudget`). Your chat messages are not capped |
 | preparing fix cards, if you turned it on | one run a day, at most three suggestions, taken from the daily diagnosis budget |
+| the weekly expert checkup, if you turned it on | up to four runs a week, one a morning from Sunday to Wednesday, taken from the daily diagnosis budget; skipped when one run or less is left |
 | each agent in a turn | the main agent and its helper each stop at 40 model replies or 60 tool results of their own, then answer with what they have. This is checked before each model call, so it is not a ceiling for the whole run: a batch of parallel calls can pass it, and retried calls, backup calls and history summaries are not counted |
 | claims in one answer | 8 |
 | write proposals | 5 open at once, 10 a day |

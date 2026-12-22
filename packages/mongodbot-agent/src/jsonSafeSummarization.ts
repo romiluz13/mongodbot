@@ -54,6 +54,21 @@ function revive(message: unknown): unknown {
   return new HumanMessage({ content, additional_kwargs, response_metadata, id, name });
 }
 
+// A summary is itself in every later call: past about 11,000 tokens it and the kept messages set off the next summary at once.
+const SUMMARY_LIMIT = 16_000;
+const CUT_NOTE = "\n[The middle of this summary was too long and is left out here.]\n";
+
+/** Cut in the middle, on line ends: a summary begins with the question and ends with the steps still open. */
+function shortened(message: unknown): unknown {
+  if (!HumanMessage.isInstance(message) || typeof message.content !== "string" || message.content.length <= SUMMARY_LIMIT) return message;
+  const { content, additional_kwargs, response_metadata, id, name } = message;
+  const half = (SUMMARY_LIMIT - CUT_NOTE.length) / 2;
+  const head = content.slice(0, half);
+  const tail = content.slice(-half);
+  const kept = head.slice(0, head.lastIndexOf("\n") + 1 || half) + CUT_NOTE + tail.slice(tail.indexOf("\n") + 1);
+  return new HumanMessage({ content: kept, additional_kwargs, response_metadata, id, name });
+}
+
 function withSummary(event: Event, convert: (message: unknown) => unknown): Event {
   return { ...event, summaryMessage: convert(event.summaryMessage) };
 }
@@ -107,7 +122,7 @@ export function jsonSafeSummarizationMiddleware(options: Options, backup?: BaseC
         graph: result.graph,
         resume: result.resume,
         goto: result.goto,
-        update: { ...update, _summarizationEvent: withSummary(written, toJson) },
+        update: { ...update, _summarizationEvent: withSummary(written, (message) => toJson(shortened(message))) },
       });
     },
   }) as unknown as typeof inner;

@@ -36,6 +36,7 @@ const SKILL = readFileSync(path.join(SKILLS, "watch-mode/SKILL.md"), "utf8");
 
 const OWN_TOOLS = [
   "deployment_facts",
+  "what_changed",
   "list_findings",
   "acknowledge_finding",
   "snooze_finding",
@@ -150,7 +151,7 @@ describe("the tools a run binds", () => {
     const { main } = await run({ kind, workId: "w" });
 
     expect(main).toEqual(expectedWatchTools);
-    for (const kept of ["deployment_facts", "list_findings", "propose_write", "read_file", "grep", "task", "recall_preferences", "mongodb__explain", "mongodb__aggregate", "search_knowledge"]) {
+    for (const kept of ["deployment_facts", "what_changed", "list_findings", "propose_write", "read_file", "grep", "task", "recall_preferences", "mongodb__explain", "mongodb__aggregate", "search_knowledge"]) {
       expect(main, kept).toContain(kept);
     }
   });

@@ -28,7 +28,7 @@ import { AIMessage, ToolMessage, createMiddleware, type AgentMiddleware } from "
 import { aggregatePipelineWrites } from "@mongodb-js/atlas-agents-core";
 
 import { afterLastHumanMessage, evidenceFromMessages, textOf, untrustedBodyOf } from "./evidenceLedger.js";
-import { DEPLOYMENT_FACTS_TOOL } from "./factSheet.js";
+import { FACT_TOOLS } from "./factTools.js";
 import { cutList, forcedDatabaseArgs, forcedListArgs, watchedOrgId, withOwnerAct } from "./databaseReads.js";
 import { FINDINGS_TOOLS, FINDINGS_WRITE_TOOLS } from "./findingsTools.js";
 import { MEMORY_CONTEXT_TOOL, MEMORY_EPISODES_TOOL, MEMORY_READ_TOOLS } from "./memoryTools.js";
@@ -831,7 +831,7 @@ const DEEPAGENTS_TOOLS: ReadonlySet<string> = new Set([
 /**
  * Whether the model may be offered, and may call, a tool of this name. A
  * `mongodb__` name passes here and is judged call by call against the registry.
- * The three findings tools, the fact sheet, the two ping-record tools,
+ * The three findings tools, the fact sheet, `what_changed`, the two ping-record tools,
  * `remember_preference` and `forget_preference` are allowed by exact name.
  */
 function isAllowedToolName(name: string): boolean {
@@ -840,7 +840,7 @@ function isAllowedToolName(name: string): boolean {
     READ_ONLY_MCP_TOOLS.has(name) ||
     MEMORY_READ_TOOLS.includes(name) ||
     FINDINGS_TOOLS.includes(name) ||
-    name === DEPLOYMENT_FACTS_TOOL ||
+    FACT_TOOLS.includes(name) ||
     PING_RECORD_TOOLS.includes(name) ||
     name === REMEMBER_PREFERENCE_TOOL ||
     name === FORGET_PREFERENCE_TOOL ||

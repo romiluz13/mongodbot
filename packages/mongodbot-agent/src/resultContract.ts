@@ -49,6 +49,8 @@ export const RESULT_LIMITS = {
   sourceTool: 128,
   sourceTitle: 200,
   sourceUrl: 500,
+  skillsUsed: 5,
+  skillName: 64,
 } as const;
 
 /**
@@ -98,6 +100,8 @@ const common = {
     .array(bounded(RESULT_LIMITS.coverageGap))
     .max(RESULT_LIMITS.coverageGaps),
   handoff: bounded(RESULT_LIMITS.handoff).optional(),
+  /** The official MongoDB skills this run read. The result validator writes it from the run's own reads, never the model. */
+  skillsUsed: z.array(bounded(RESULT_LIMITS.skillName)).max(RESULT_LIMITS.skillsUsed).optional(),
 };
 
 export const resultSchema = z.discriminatedUnion("kind", [

@@ -15,7 +15,16 @@ A taken-over agent can still delay or silence the daily review, the morning brie
 
 If the Sentinel's check cannot be completed in three tries, the card says the review failed, and **Retry** asks again. A card that appeared during a run you [stopped](operating.md#stopping-a-run), or one the runner ended, cannot be approved. A card the runner first sees more than a minute after such a run, naming no run, is reviewed as usual. After you remove a saved preference the page may also show a [memory card](operating.md#copies-in-long-term-memory), which no second model call checks and which changes only your long-term memory, on Approve.
 
+### Cards for indexes
+
 **Cards for suggested indexes.** With `gateConfig.prepareFixCards` on, MongoDBot starts one run a day at 06:45 for at most three open index suggestions, and records a card for each index that does not exist yet. The run changes nothing: each card goes through the same second check and waits for your Approve. The 07:00 brief says which cards are ready and what each should improve. It is off by default and works only with the local chat page.
+
+**Trying an index on a sample.** With `_sampleProof` on in `values.json`, the runner tries each proposed index before its card opens, and the card says what the query plan was without the index and with it: a scan or an index, documents read for documents returned, and a sort in memory if there was one.
+
+- What is copied: the fields the indexes name, and `_id`, of up to 1,000 documents of that collection, read with your writing credential. They go into the memory of a container on the runner's machine that has no network and is removed within about a minute; the card opens once that is done. The agent never sees them, and no value reaches the card or the log.
+- What is tried: one value for every field but the last, sorted by the last; or one value, for an index on a single field. Your own query may differ.
+- What it does not show: speed. A sample is small, and these are the first documents a read returned, not a random pick.
+- When it cannot be tried the card says "Not tried" and why, and you can still approve it: an index that is not plain ascending or descending, a special index already on the same fields, a wildcard index on the collection, fewer than 100 documents, under 3 GB of free memory, or no MongoDB image on the machine. Nothing is downloaded for it.
 
 **After you approve an index.** MongoDBot compares the slow queries that filter or sort on the index's first field, 24 hours before it was built against 24 hours after, and tells you once in the next morning brief: fewer, more, no clear change, or too few to compare. This uses no model run and changes nothing. It covers classic indexes on the watched database, needs a role that can read the slow query log. If no check could read the log within six hours of the build, the brief says so instead. The log is a sample and traffic varies, so the result shows what changed, not why. Ask in chat to see one that is still waiting.
 

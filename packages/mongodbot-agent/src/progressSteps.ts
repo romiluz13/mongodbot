@@ -9,6 +9,7 @@ import { SEARCH_KNOWLEDGE_TOOL_NAME } from "@mongodb-js/atlas-agents-core";
 import { createMiddleware, type AgentMiddleware } from "langchain";
 
 import { MONGODB_DOCS_FETCH_TOOL, WEB_SEARCH_TOOL } from "./docsAndWeb.js";
+import { skillAt } from "./expertOpening.js";
 import { CLUSTER_METRICS_TOOL, LOCAL_SERVER_TOOL } from "./localTools.js";
 import { MCP_TOOL_PREFIX } from "./operationRegistry.js";
 
@@ -25,6 +26,8 @@ const STEPS: Readonly<Record<string, string>> = {
 
 function stepFor(tool: string, args: Record<string, unknown>): string | undefined {
   if (Object.hasOwn(STEPS, tool)) return STEPS[tool];
+  const skill = tool === "read_file" ? skillAt(args["file_path"]) : undefined;
+  if (skill !== undefined) return `Reading MongoDB's ${skill} skill`;
   if (!tool.startsWith(MCP_TOOL_PREFIX)) return undefined;
   const name = tool.slice(MCP_TOOL_PREFIX.length);
   if (name.startsWith("atlas_")) return `Reading Atlas: ${name}`;

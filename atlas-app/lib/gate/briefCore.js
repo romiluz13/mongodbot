@@ -9,6 +9,7 @@ const { readBlindSpots, blindSpotLine, readMemoryTrouble, memoryLine, memoryHead
 const { readLastUpdate, recordUpdateFacts, greenLine, redLine } = require("./maintenanceLine");
 const { readFollowUps, markFollowUpsTold } = require("./followUps");
 const { hasFix, readFixes } = require("./fixCards");
+const { readCheckup } = require("./expertCheckup");
 const { SEVERITY_RANK, sizeText, isArray } = require("./gateShared");
 
 const STATE_ID = "brief";
@@ -366,7 +367,7 @@ function repeatedLine(findings) {
 }
 
 function describeBrief(config, parts, lastBriefAt, vitals, blind, at, checks, update, memory, localRunner, late, alerts, stopped) {
-  const quiet = parts.critical.length + parts.followUps.length + parts.fixes.length + parts.repeated.length + parts.new.length + parts.open.length + parts.older.length + parts.resolved.length === 0;
+  const quiet = parts.critical.length + parts.followUps.length + parts.fixes.length + parts.repeated.length + parts.new.length + parts.open.length + parts.older.length + parts.resolved.length + (parts.checkup ? 1 : 0) === 0;
   const since = lastBriefAt === null ? "" : " since " + localDate(lastBriefAt, config).toISOString().slice(0, 10);
   const red = Boolean(update) && update.outcome === "red";
   const troubles = alerts.troubles.slice();
@@ -385,6 +386,7 @@ function describeBrief(config, parts, lastBriefAt, vitals, blind, at, checks, up
   const sections = parts.followUps.slice(0, SECTION_LINES).map((row) => ({ text: row.text, ids: [row.id] })).concat(
     fixLines(parts.fixes),
     section("New", collapse(parts.new, title, () => "")),
+    parts.checkup ? section("Checkup of " + parts.checkup.name, parts.checkup.lines.map((text) => ({ text, ids: [] }))) : [],
     section("Still open", collapse(parts.open, title, (item) => ", " + ageText(item.ageDays))),
     section("Older, still open", collapse(parts.older, (item) => shortTitle(item.title), (item) => " (" + plural(item.ageDays, "day") + ")")),
     parts.repeated.length > 0 ? [{ text: repeatedLine(parts.repeated), ids: [] }] : [],
@@ -475,7 +477,7 @@ async function runOnce(deps) {
   await recordIgnored(deps, all, at);
   const records = await loadRecords(collections);
   const { states: fixStates } = await readFixes(collections, all, at);
-  const parts = Object.assign(buildBrief(all, resolved, lastBriefAt, at, records, fixStates), { followUps: await readFollowUps(collections) });
+  const parts = Object.assign(buildBrief(all, resolved, lastBriefAt, at, records, fixStates), { followUps: await readFollowUps(collections), checkup: await readCheckup(collections, lastBriefAt === null ? at - DAY_MS : lastBriefAt) });
   // The write comes first: a brief that never reached the outbox tells nothing and moves no clock.
   const vitals = await collections.gateState.findOne({ _id: "vitals" });
   const blind = await readBlindSpots(collections);

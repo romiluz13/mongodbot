@@ -150,10 +150,10 @@ test("pre-filled answers leave private choices and credentials to the owner", as
   assert.throws(() => setAnswers(made.runnerDir, ["agentSecret=x"]), /secret/);
   assert.throws(() => setAnswers(made.runnerDir, ["changes=everything"]), /full or none/);
   const left = () => guideStatus({ repo: made.repo, runnerDir: made.runnerDir }).filter((q) => !q.answered).map((q) => q.id);
-  assert.deepStrictEqual(left(), ["timeZone", "create", "modelKey", "voyageKey", "telegramToken"]);
+  assert.deepStrictEqual(left(), ["timeZone", "expertCheckup", "create", "modelKey", "voyageKey", "telegramToken"]);
   const { asked, code } = await guide(t, made);
   assert.strictEqual(code, 0);
-  assert.deepStrictEqual(asked, ["timeZone", "modelKey", "voyageKey", "telegramToken", "interruptCriticalCapacity", "create", "agentSecret", "readerSecret"]);
+  assert.deepStrictEqual(asked, ["timeZone", "modelKey", "voyageKey", "telegramToken", "interruptCriticalCapacity", "expertCheckup", "create", "agentSecret", "readerSecret"]);
   assert.deepStrictEqual(left(), []);
 });
 
@@ -752,6 +752,21 @@ test("fix cards are asked only with full control, Enter means no, and the answer
   }
 });
 
+test("the weekly checkup is asked with or without full control, says what it costs, Enter means no, and the answer can be changed", async (t) => {
+  const checkup = (made) => valuesOf(made).gateConfig.expertCheckup;
+  for (const [base, answer, wanted] of [[{}, "", false], [{}, "yes", true], [FULL, "yes", true]]) {
+    const made = scratch(t);
+    const done = await guide(t, made, { ...ANSWERS, ...base, expertCheckup: answer });
+    assert.strictEqual(done.code, 0, done.said);
+    assert.match(done.prompts.expertCheckup, /changes nothing.*four extra model runs a week.*\(yes\/no/s);
+    assert.strictEqual(checkup(made), wanted);
+    assert.ok(!(await guide(t, made, {})).asked.includes("expertCheckup"));
+    setAnswers(made.runnerDir, ["expertCheckup=" + (wanted ? "no" : "yes")]);
+    await guide(t, made, {});
+    assert.strictEqual(checkup(made), !wanted);
+  }
+});
+
 test("an existing full install has no fix cards until its owner answers", async (t) => {
   const made = scratch(t);
   await guide(t, made, FULL);
@@ -936,4 +951,17 @@ test("an id or name the signed-in CLI account cannot see is kept when typed a se
   assert.strictEqual(done.code, 0, done.said);
   assert.match(done.said, /type it again to keep it/);
   assert.deepStrictEqual([agentOf(made).MONGODBOT_PROJECT_ID, agentOf(made).MONGODBOT_CLUSTER_NAME], [GROUP, "watched"]);
+});
+
+test("trying an index on a sample is asked only with full control, says what is copied and where, and Enter means no", async (t) => {
+  const readOnly = scratch(t);
+  assert.ok(!(await guide(t, readOnly)).asked.includes("sampleProof"));
+  for (const [answer, wanted] of [["", false], ["yes", true]]) {
+    const made = scratch(t);
+    const done = await guide(t, made, { ...FULL, sampleProof: answer });
+    assert.strictEqual(done.code, 0, done.said);
+    assert.match(done.prompts.sampleProof, /copies.*1,000 documents.*memory of this machine.*no network.*\(yes\/no/s);
+    assert.strictEqual(valuesOf(made)._sampleProof, wanted);
+    assert.ok(!(await guide(t, made, {})).asked.includes("sampleProof"));
+  }
 });

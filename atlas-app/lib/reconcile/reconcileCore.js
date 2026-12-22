@@ -162,11 +162,14 @@ async function savedBy(deps, row, summary) {
   return { texts: saved.map((doc) => doc.text), replacing };
 }
 
-const whereToLook = (row) => (row.fixCards ? "A card it had already prepared is on the chat page; for another, ask me in chat." : "Look at the alert in Atlas.");
+function whereToLook(row) {
+  if (row.checkup) return "It changed nothing, and this topic comes round again next week.";
+  return row.fixCards ? "A card it had already prepared is on the chat page; for another, ask me in chat." : "Look at the alert in Atlas.";
+}
 
 // Only a daily review's run carries dayRunsAgain, and only a run that ended empty releases its date.
 function afterAnEndedRun(row) {
-  if (row.fixCards) return whereToLook(row);
+  if (row.fixCards || row.checkup) return whereToLook(row);
   if (row.dayRunsAgain === true) return "The daily review runs again at a later check today, before quiet hours.";
   if (row.dayRunsAgain === false) return "It will not run again today. Look at the alert in Atlas.";
   return "It will not retry. Look at the alert in Atlas.";
@@ -279,11 +282,13 @@ async function succeedLive(deps, row, record, summary, at) {
       succeededAt: new Date(at),
       reconcileDone: new Date(at),
       reconcileOutcome: "result",
+      // A checkup's result waits for the morning brief (gate/expertCheckup.js), so it is no message of its own.
+      ...(row.checkup ? { outboxQueuedAt: new Date(at) } : {}),
     },
   });
   if (moved.matchedCount !== 1) return lostRace(deps, row, { doneField: "reconcileDone" }, { status: "completed", result: record.result }, summary, at);
   summary.succeeded += 1;
-  await queueResult(deps, row, record.result, at);
+  if (!row.checkup) await queueResult(deps, row, record.result, at);
 }
 
 // The row changed between the read and the update. If a concurrent run already settled it there is nothing to do; otherwise the outcome is inspect-only.

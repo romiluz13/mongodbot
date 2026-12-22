@@ -796,3 +796,10 @@ test("a notice about the run that prepares fix cards waits for quiet hours to en
   assert.strictEqual((await h.deliver("notice:fix_run_budget:2026-11-22")).reason, "quiet_hours");
   assert.strictEqual((await h.deliver("notice:execution_failed:work-a1")).outcome, "sent");
 });
+
+test("a failed weekly checkup waits for morning too", async () => {
+  const night = Date.parse("2026-11-22T23:30:00Z");
+  const causes = ["checkup_budget:2026-11-22", "checkup_not_admitted:http_503:2026-11-22", "checkup_uncertain:work-checkup-2026-11-22", "result_rejected:work-checkup-2026-11-22"];
+  const h = harness({ at: night, outbox: causes.map(noticeDoc) });
+  for (const cause of causes) assert.strictEqual((await h.deliver("notice:" + cause)).reason, "quiet_hours", cause);
+});
