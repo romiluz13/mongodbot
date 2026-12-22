@@ -4,7 +4,6 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { copy } from "../src/data/copy.mjs";
-import { angleOf, radius } from "../src/data/dial.mjs";
 import { rows, schedule, triggers } from "../src/data/schedule.mjs";
 
 // SITE_SOURCE_ROOT points the check at a copy of the bot's tree, so its failure can be shown without editing the real sources.
@@ -16,7 +15,7 @@ const one = (file, pattern) => {
   return found;
 };
 
-test("the scheduled triggers are the ones the site draws", () => {
+test("the scheduled triggers are the ones the site states", () => {
   const dir = path.join(ROOT, "atlas-app/triggers");
   const actual = Object.fromEntries(
     readdirSync(dir)
@@ -28,7 +27,7 @@ test("the scheduled triggers are the ones the site draws", () => {
   assert.deepEqual(actual, triggers);
 });
 
-test("the dial's marks follow the cron expressions", () => {
+test("the stated times follow the cron expressions", () => {
   assert.equal(triggers.gate, "*/" + schedule.alertEveryMinutes + " * * * *");
   assert.equal(triggers.sweep, schedule.sweepMinutes.join(",") + " * * * *");
   // Zone offsets are whole quarter hours, so a daily job fires every quarter hour and its function runs it from its time on.
@@ -50,7 +49,7 @@ const sources = (dir) =>
     .map((file) => path.posix.join(dir, String(file)))
     .filter((file) => /\.(?:js|mjs|ts)$/.test(file) && !/\.test\.|Scenario\.js$|\/node_modules\/|\/dist\//.test(file));
 
-test("every quiet-hours default in the bot is the one the dial shades", () => {
+test("every quiet-hours default in the bot is the one the site states", () => {
   const holding = [];
   const drifted = [];
   for (const file of ["atlas-app/functions", "atlas-app/lib", "packages/mongodbot-local/src", "packages/mongodbot-agent/src"].flatMap(sources)) {
@@ -69,28 +68,11 @@ test("every quiet-hours default in the bot is the one the dial shades", () => {
   assert.deepEqual(drifted, []);
 });
 
-const site = (file) => readFileSync(fileURLToPath(new URL("../" + file, import.meta.url)), "utf8");
-
-test("the scrubbed hand stops at the time of each moment of the day", () => {
-  const times = copy.day.moments.map((moment) => moment.time);
-  assert.deepEqual(times, ["00:00", schedule.advisorAt, schedule.briefAt, "All day", schedule.quiet.start]);
-  const frames = site("src/styles/global.css").match(/@keyframes day-hand \{([\s\S]*?)\n\}/)[1];
-  const stops = [...frames.matchAll(/\d+% \{ transform: rotate\(([\d.]+)deg\); \}/g)].map((found) => Number(found[1]));
-  assert.equal(stops.length, times.length);
-  const [midnight, advisor, brief, allDay, quiet] = stops;
-  const degrees = (time) => angleOf(Number(time.slice(0, 2)) * 60 + Number(time.slice(3)));
-  assert.deepEqual([midnight, advisor, brief, quiet], [0, degrees(schedule.advisorAt), degrees(schedule.briefAt), degrees(schedule.quiet.start)]);
-  assert.ok(allDay > brief && allDay < quiet, "the all-day stop lies between the brief and quiet hours");
-});
-
-test("the hand starts outside the quiet-hours label, so it covers it at no time of day", () => {
-  const sizes = [...site("src/styles/global.css").matchAll(/\.dial \.dial-arc \{[^}]*?font-size: ([\d.]+)px/g)].map((found) => Number(found[1]));
-  const widths = [...site("src/components/Dial.astro").matchAll(/y1=\{-radius\.handIn\}[^>]*?stroke-width="([\d.]+)"/g)].map((found) => Number(found[1]));
-  assert.ok(sizes.length > 0 && widths.length > 0);
-  // An ascender of the label's face is under 0.8 of its size; a round line cap reaches half the width past its end.
-  const labelTop = radius.arc + 0.8 * Math.max(...sizes);
-  const handEnd = radius.handIn - Math.max(...widths) / 2;
-  assert.ok(handEnd > labelTop, "the hand reaches in to " + handEnd + ", the label out to " + labelTop);
+test("the home page's rhythm is the schedule's", () => {
+  assert.ok(copy.watch.text.text.startsWith("Alerts every " + schedule.alertEveryMinutes + " minutes."));
+  assert.equal(schedule.sweepMinutes[1] - schedule.sweepMinutes[0], 30);
+  assert.ok(copy.watch.text.text.endsWith("every 30."));
+  assert.ok(copy.brief.heading.text.includes(schedule.briefAt));
 });
 
 test("the README table and quiet-hours sentence say what the site says", () => {

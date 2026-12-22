@@ -13,6 +13,7 @@ Changes that matter to someone who runs MongoDBot. No version has been released 
 - A weekly expert checkup of your schema, queries, search and connections, one subject a morning, off unless you turn it on.
 - A proposed index can be tried on a sample first, so the card shows the query plan before and after. Off unless you turn it on ([what it copies](docs/approvals.md)).
 - A page that plays one night with MongoDBot, on made-up data, in `site/`.
+- A new home page for the site: one night in 3D, in under 200 words. The details it held are in the README and `docs/`.
 - Fix cards for up to three suggested indexes, prepared by one run a day, off unless you turn it on. The brief names the cards that wait for you.
 - An opt-in short notice when sustained disk or connection usage becomes critical during quiet hours.
 - A preference can have a last day, `(until 2027-01-15)`; the list knows when each was saved, and saving names an older one on the same subject.

@@ -1,0 +1,104 @@
+/* One picture stays behind the page while the words pass over it: night for four beats, sunrise at the fifth. */
+html:has(> .home) { background: #00141c; }
+.home { color: #d5ebe3; font-size: 1.375rem; line-height: 1.45; }
+.home h1, .home h2 { font-weight: 800; letter-spacing: -0.035em; line-height: 0.95; margin: 0; color: #f4fffa; }
+.home h1 { font-size: clamp(2.9rem, 5.7vw, 6.5rem); }
+.home h2 { font-size: clamp(2.75rem, 5.8vw, 5.75rem); }
+.home p { margin: 0; }
+.home main { overflow-x: clip; }
+
+.stage { position: fixed; inset: 0; height: 100lvh; z-index: -1; }
+.stage img, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.stage canvas { opacity: 0; transition: opacity 700ms ease; }
+[data-scene] .stage canvas { opacity: 1; }
+
+.top { position: absolute; inset: 0 0 auto; z-index: 3; display: flex; justify-content: space-between; align-items: center; padding: 1rem clamp(1.25rem, 5vw, 5rem); pointer-events: none; }
+.top a { color: #f4fffa; pointer-events: auto; }
+.top .source { font-weight: 700; padding: 0.6rem 0; text-decoration: none; }
+.top .source:hover { text-decoration: underline; }
+
+.beat { height: 175lvh; }
+.beat:first-child { height: 150lvh; }
+.say { isolation: isolate; position: sticky; top: 0; min-height: 100svh; display: grid; align-content: center; justify-items: start; gap: 1.5rem; padding: 5rem clamp(1.25rem, 5vw, 5rem); width: min(100%, 48rem); box-sizing: border-box; }
+.say::before { content: ""; position: absolute; z-index: -1; inset: 0 -12rem 0 -14rem; background: radial-gradient(closest-side, rgb(0 20 28 / 0.86) 35%, transparent); }
+.dawn .say::before { content: none; }
+.beat:first-child .say::before { opacity: 0.6; }
+.say > p:not(.buttons, .example) { max-width: 27rem; text-wrap: balance; }
+.say .buttons { margin-top: 0.5rem; }
+.home .action { padding: 0.95rem 1.9rem; font: 700 1.125rem/1.2 var(--text); color: var(--ink); }
+.home .action.quiet { background: rgb(0 20 28 / 0.55); color: #f4fffa; border-color: rgb(213 235 227 / 0.45); }
+
+.count { display: block; font-size: 1.55em; color: #ffb04d; font-variant-numeric: tabular-nums; letter-spacing: -0.05em; }
+.for-readers { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.example { font-size: 1rem; color: #a9c9bf; }
+
+.ticket { width: min(100%, 25rem); display: grid; gap: 0.7rem; padding: 1.5rem; background: #f4fffa; color: var(--ink); border-radius: 0.4rem 0.4rem 2.2rem 0.4rem; box-shadow: 0 1.5rem 4rem rgb(0 10 16 / 0.6); }
+.ticket-tool { font: 750 1.6rem/1.1 var(--display); letter-spacing: -0.02em; }
+.ticket code { font-size: 1rem; color: #3b555c; }
+.whole { white-space: nowrap; }
+.approve { justify-self: start; margin-top: 0.6rem; cursor: pointer; min-width: 10rem; }
+.approve[aria-disabled="true"] { background: transparent; border-color: #00684a; color: #00684a; box-shadow: none; cursor: default; }
+.answer { min-height: 3.5rem; }
+.answer .after { display: flex; align-items: baseline; gap: 0.75rem; }
+.answer strong { font: 800 4.25rem/0.8 var(--display); color: var(--signal); letter-spacing: -0.05em; }
+
+.dawn { color: #083036; }
+.dawn .say { align-content: start; padding-top: 16vh; }
+.home .dawn h2 { color: var(--ink); }
+.home .message-card { width: min(100%, 29rem); font-size: 1.125rem; box-shadow: 0 1.5rem 3.5rem rgb(120 70 30 / 0.22); }
+.message-card [data-brief] { font-weight: 700; }
+.message-card .calm { color: #48636a; }
+
+/* Day comes over the picture as a sheet of its own. */
+.day { background: #e3f3ee; color: var(--ink); position: relative; z-index: 2; }
+.home .day h2 { color: var(--ink); }
+.learned, .get { padding: clamp(4.5rem, 9vw, 8rem) clamp(1.25rem, 5vw, 5rem) 0; }
+.home .learned h2 { margin-bottom: 2.25rem; }
+.learned ul { list-style: none; margin: 0; padding: 0; max-width: 76rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem 2.5rem; }
+.learned li { font: 650 1.5rem/1.25 var(--display); letter-spacing: -0.015em; }
+.learned small { font: 700 1rem/1 var(--text); letter-spacing: 0; color: #00684a; white-space: nowrap; }
+.get { display: grid; justify-items: start; gap: 2rem; }
+.command { width: fit-content; max-width: 100%; display: flex; align-items: start; justify-content: space-between; gap: 1rem; padding: 1.4rem 1.5rem; background: var(--ink); color: #c9ffe0; border-radius: 0.4rem 0.4rem 2.2rem 0.4rem; }
+.command pre { margin: 0; font-size: 1.05rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: break-word; }
+.command button { font: 700 1rem/1 var(--text); color: inherit; background: none; border: 1px solid #4c8a78; border-radius: 999px; padding: 0.75rem 1.1rem; cursor: pointer; }
+.command button:hover { background: #0b3a3d; }
+.home .get .action.quiet { background: none; color: var(--ink); border-color: var(--ink); }
+.get footer { font-size: 1rem; line-height: 1.5; max-width: 42rem; padding-block: 3rem 5rem; display: grid; gap: 0.75rem; color: #2f4c52; }
+.get footer a { margin-right: 1.25rem; padding-block: 0.4rem; }
+
+.motion { position: fixed; right: clamp(1rem, 3vw, 2rem); bottom: 1.25rem; z-index: 1; width: 2.75rem; height: 2.75rem; display: grid; place-items: center; padding: 0; border: 1px solid rgb(213 235 227 / 0.4); border-radius: 50%; background: rgb(0 20 28 / 0.55); cursor: pointer; }
+.motion span { width: 0.7rem; height: 0.8rem; border-inline: 0.22rem solid #f4fffa; box-sizing: border-box; }
+.motion[data-paused] span { width: 0; border-block: 0.42rem solid transparent; border-inline: 0.7rem solid #f4fffa; border-right: 0; height: 0; margin-left: 0.15rem; }
+.home :focus-visible { outline-color: var(--signal); }
+.home .day :focus-visible, .home .ticket :focus-visible { outline-color: #00684a; }
+
+/* Without the scene the night does not turn to day behind the words, so the fifth beat brings its own light. */
+html:not([data-scene]) .beat { height: auto; }
+html:not([data-scene]) .say { position: relative; }
+html:not([data-scene]) .dawn { background: linear-gradient(#ffd3a1, #e3f3ee); }
+
+@media (max-width: 56rem), (max-aspect-ratio: 1/1) {
+  .home { font-size: 1.125rem; }
+  .say { align-content: start; padding-top: 5.5rem; gap: 1rem; }
+  .dawn .say { padding-top: 5.5rem; }
+  .home .action { padding: 0.85rem 1.5rem; }
+  .ticket { padding: 1.1rem 1.25rem; }
+  .say::before { inset: -8rem -50% auto; height: 44rem; }
+  .command { flex-direction: column; }
+  .command pre { font-size: 0.95rem; }
+  .learned ul { grid-template-columns: 1fr; gap: 0.9rem; }
+}
+
+/* A beat's words are gone before the next one's arrive, so none of them is read against the wrong sky. */
+@supports (animation-timeline: view()) {
+  [data-scene] .beat { view-timeline-name: --beat; }
+  [data-scene] .say { animation-name: come, go; animation-duration: auto; animation-timing-function: linear; animation-fill-mode: both, forwards; animation-timeline: --beat, --beat; animation-range: entry 50% entry 90%, exit 5% exit 45%; }
+  [data-scene] .beat:first-child .say { animation-name: go; animation-fill-mode: forwards; animation-timeline: --beat; animation-range: exit 5% exit 45%; }
+}
+@keyframes come { from { opacity: 0; } }
+@keyframes go { to { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  /* The answer lands when the documents have found their places. */
+  [data-scene] .answer .after { animation: lands 500ms ease-out 1.9s both; }
+}
+@keyframes lands { from { opacity: 0; transform: translateY(0.75rem); } to { opacity: 1; transform: none; } }

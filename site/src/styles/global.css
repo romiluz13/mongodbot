@@ -14,19 +14,18 @@
 :root {
   --paper: #fbf6ef;
   --ink: #001e2b;
-  --night: #023430;
   --surface-night: #062835;
   --surface-rim: rgb(127 165 150 / 0.24);
   --amber: #00684a;
   --watch-amber: #f0b44c;
   --signal: #00ed64;
-  --green: #00684a;
   --line: #d9d3c8;
   --display: "Bricolage", "Avenir Next", system-ui, sans-serif;
   --text: "Atkinson Next", system-ui, sans-serif;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { background: var(--paper); color: var(--ink); }
 body { margin: 0; font: 1.0625rem/1.55 var(--text); overflow-wrap: break-word; }
 h1, h2, h3 { font-family: var(--display); line-height: 1.08; margin: 0 0 0.6em; text-wrap: balance; }
@@ -37,270 +36,21 @@ p { margin: 0 0 1em; }
 a { color: var(--ink); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
 :focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; }
-figure { margin: 0; }
 section, footer { scroll-margin-top: 1rem; }
-.wrap { width: min(100% - 2.5rem, 74rem); margin-inline: auto; }
-section.wrap { padding-block: clamp(2.5rem, 7vw, 5.5rem) 0; }
-.measure { max-width: 68ch; }
 
 .skip { position: absolute; left: 1rem; top: -4rem; background: var(--ink); color: var(--paper); padding: 0.6rem 1rem; z-index: 5; }
 .skip:focus { top: 0.5rem; }
-.top { display: flex; flex-wrap: wrap; gap: 0.5rem 2rem; justify-content: space-between; align-items: center; padding-block: 1rem; }
-.top nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; }
-.top nav a { padding-block: 0.35rem; }
 .brand { display: inline-flex; align-items: center; gap: 0.5rem; font: 700 1.2rem var(--display); text-decoration: none; }
-
-/* The page is one night: slate from the top, a sunrise at the brief, then day. */
-.night { background: var(--ink); color: #dcece5; padding-bottom: clamp(2rem, 6vw, 5rem); }
-.night a { color: #dcece5; }
-.night h1, .night h2, .night h3 { color: #fbf6ef; }
-.top { position: absolute; inset: 0 0 auto 0; z-index: 3; color: #fbf6ef; }
-.top a { color: #fbf6ef; }
-
-.hero { position: relative; display: grid; isolation: isolate; }
-.hero-art, .hero-text { grid-area: 1 / 1; }
-.hero-art { display: block; min-height: 0; }
-.hero-art img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 78% 100%; }
-.hero { min-height: min(100svh, 56.25vw); }
-.hero::before { content: ""; position: absolute; inset: 0; background: linear-gradient(96deg, rgb(0 24 35 / 0.84) 0%, rgb(0 24 35 / 0.56) 44%, rgb(0 24 35 / 0.14) 74%); pointer-events: none; z-index: 1; }
-.hero-text { align-self: center; z-index: 2; padding-block: 5.25rem 2.5rem; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 22.5rem); gap: 2rem clamp(2rem, 5vw, 5rem); align-items: center; }
-.hero-copy { max-width: 33.5rem; align-self: center; }
-.whole { white-space: nowrap; }
-.hero-text h1 { color: #fbf6ef; text-shadow: 0 2px 24px rgb(0 18 26 / 0.45); }
-/* The sky fades into the page below, so the art has no hard edge. */
-.hero::after { content: ""; position: absolute; inset: auto 0 0 0; height: 22%; background: linear-gradient(transparent, var(--ink)); pointer-events: none; z-index: 1; }
 .small { font-size: 0.9rem; opacity: 0.88; margin: 0; }
 .buttons { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1.25rem; }
-
-/* First-screen signature card: hovers beside the towers above the lantern robot and waits for Approve */
-.hero-card { align-self: start; margin-top: 0.25rem; background: rgb(4 28 38 / 0.84); border: 1px solid rgb(240 180 76 / 0.45); border-top: 4px solid var(--watch-amber); border-radius: 1rem; padding: 1.05rem 1.15rem; backdrop-filter: blur(12px); box-shadow: 0 1.5rem 3.5rem rgb(0 10 16 / 0.55), 0 0 2.5rem rgb(240 180 76 / 0.14); animation: hero-card-in 480ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-@keyframes hero-card-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
-.hero-card-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.65rem; font-size: 0.84rem; }
-.hero-card-state { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 700; color: #f9d999; }
-.hero-pulse { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--watch-amber); box-shadow: 0 0 0 0 rgb(240 180 76 / 0.65); animation: hero-pulse 2.4s ease-out infinite; }
-@keyframes hero-pulse { 0% { box-shadow: 0 0 0 0 rgb(240 180 76 / 0.65); } 70% { box-shadow: 0 0 0 0.55rem rgb(240 180 76 / 0); } 100% { box-shadow: 0 0 0 0 rgb(240 180 76 / 0); } }
-.hero-card-badge { font-size: 0.78rem; color: #b7d7cc; border: 1px solid var(--surface-rim); border-radius: 999px; padding: 0.15rem 0.55rem; }
-.hero-card-tool { font: 700 1.15rem/1.2 var(--display); color: #fbf6ef; margin: 0 0 0.15rem; }
-.hero-card-target { font-size: 0.88rem; color: #9fc2b7; margin: 0 0 0.65rem; }
-.hero-card-keys { margin: 0 0 0.65rem; padding: 0.55rem 0.75rem; background: #021822; border: 1px solid rgb(0 237 100 / 0.28); border-radius: 0.5rem; color: #9cf5be; font-size: 0.85rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: break-word; }
-.hero-card-ev { font-size: 0.84rem; color: #dcece5; margin: 0 0 0.75rem; }
-.hero-card-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.4rem 0.75rem; margin: 0; padding-top: 0.65rem; border-top: 1px solid var(--surface-rim); font-size: 0.84rem; color: #9fc2b7; }
-.hero-card-foot a { color: var(--signal); font-weight: 700; white-space: nowrap; }
-
-.watch { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2rem clamp(2rem, 5vw, 4.5rem); align-items: start; }
-.hero-about p { max-width: 54ch; }
-.lede { font-size: 1.2rem; line-height: 1.5; }
-.status { border-left: 4px solid var(--amber); padding-left: 0.9rem; }
 .action, .night a.action { display: inline-block; background: var(--signal); color: var(--ink); border: 2px solid var(--signal); padding: 0.7rem 1.4rem; border-radius: 999px; font-weight: 700; text-decoration: none; transition: transform 150ms ease, box-shadow 150ms ease; }
 .action:hover, .night a.action:hover { box-shadow: 0 0 1.4rem rgb(0 237 100 / 0.28); text-decoration: none; }
 .action.quiet, .night a.action.quiet { background: rgb(0 30 43 / 0.62); color: #fbf6ef; border-color: #7fa596; }
 .action.quiet:hover, .night a.action.quiet:hover { box-shadow: none; border-color: #fbf6ef; text-decoration: underline; }
-
-/* Signature moment: 4-stage interactive MongoDB watch cycle (real HTML/CSS topology, >=12.5px on all viewports) */
-.cycle-head { display: flex; flex-wrap: wrap; gap: 1rem 2rem; justify-content: space-between; align-items: flex-end; margin-bottom: 1.5rem; }
-.cycle-intro { margin-bottom: 0; color: #c7dfd6; }
-.cycle-toggle { flex: none; font: 700 0.9rem/1 var(--text); color: #fbf6ef; background: var(--surface-night); border: 1.5px solid #7fa596; border-radius: 999px; padding: 0.55rem 1.05rem; cursor: pointer; min-height: 2.4rem; }
-.cycle-toggle:hover { border-color: var(--signal); color: var(--signal); }
-.cycle-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 1.5rem clamp(1.5rem, 4vw, 3rem); align-items: start; }
-.cycle-stage { background: radial-gradient(circle at 22% 28%, rgb(0 237 100 / 0.08), transparent 58%), var(--surface-night); border: 1px solid var(--surface-rim); border-radius: 1rem; padding: 1.15rem; box-shadow: 0 1.25rem 3rem rgb(0 12 18 / 0.38); }
-
-.topo { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.15fr); gap: 0.9rem; align-items: stretch; }
-.topo-cluster, .topo-box, .topo-brief { background: #041d27; border: 1.5px solid #2f5b66; border-radius: 0.8rem; padding: 0.85rem; transition: border-color 240ms ease, box-shadow 240ms ease, background-color 240ms ease, opacity 240ms ease; }
-.topo-cluster { display: flex; flex-direction: column; gap: 0.55rem; }
-.topo-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.25rem 0.5rem; }
-.topo-title { font: 700 0.95rem/1.2 var(--display); color: #fbf6ef; margin: 0; }
-.topo-sub { font-size: 0.82rem; color: #9fc2b7; margin: 0; line-height: 1.35; }
-.topo-mono { font: 500 0.8125rem/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; color: #dcece5; margin: 0; overflow-wrap: anywhere; }
-.topo-node { display: flex; align-items: center; gap: 0.55rem; background: #072c38; border: 1.5px solid rgb(0 237 100 / 0.45); border-radius: 0.55rem; padding: 0.55rem 0.65rem; transition: border-color 240ms ease, box-shadow 240ms ease; }
-.topo-node-name { font-size: 0.86rem; font-weight: 700; color: #fbf6ef; margin: 0 0 0.1rem; line-height: 1.2; }
-.topo-dot { flex: none; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--signal); }
-.topo-dot-sec { flex: none; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: #7fa596; }
-.topo-secondaries { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.45rem; }
-.topo-sec { display: flex; align-items: center; gap: 0.4rem; background: #062530; border: 1px solid #2d5762; border-radius: 0.45rem; padding: 0.4rem 0.55rem; font: 500 0.8125rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; color: #c7dfd6; }
-.topo-index { margin-top: auto; background: #05212c; border: 1.5px solid #2d5762; border-radius: 0.55rem; padding: 0.55rem 0.65rem; transition: border-color 240ms ease, background-color 240ms ease; }
-
-.topo-flow { display: flex; flex-direction: column; gap: 0.55rem; justify-content: space-between; }
-.topo-box { display: flex; flex-direction: column; gap: 0.3rem; }
-.topo-link { display: flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; font-weight: 700; color: #9fc2b7; padding-inline: 0.25rem; transition: color 240ms ease; }
-.topo-link::before, .topo-link::after { content: ""; flex: 1; height: 2px; background: currentColor; opacity: 0.35; }
-.topo-link-tag { white-space: nowrap; }
-.topo-gate-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.65rem; margin-top: 0.25rem; }
-.topo-pill { display: inline-block; font-size: 0.8125rem; font-weight: 700; color: #f9d999; background: #183834; border: 1.5px solid var(--watch-amber); border-radius: 0.4rem; padding: 0.22rem 0.55rem; transition: background-color 240ms ease, border-color 240ms ease; }
-
-.topo-brief { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.6rem; padding: 0.7rem 0.85rem; }
-.topo-brief p { margin: 0; font-size: 0.84rem; color: #c7dfd6; line-height: 1.35; }
-
-/* Stage-driven focus across the topology */
-.cycle[data-stage="0"] .topo-primary { border-color: var(--signal); box-shadow: 0 0 1rem rgb(0 237 100 / 0.22); }
-.cycle[data-stage="0"] .topo-link-read { color: var(--signal); }
-.cycle[data-stage="0"] .topo-agent { border-color: var(--signal); }
-.cycle[data-stage="1"] .topo-agent { border-color: var(--signal); }
-.cycle[data-stage="1"] .topo-link-prop { color: var(--watch-amber); }
-.cycle[data-stage="1"] .topo-gate { border-color: var(--watch-amber); }
-.cycle[data-stage="2"] .topo-gate { border-color: var(--watch-amber); box-shadow: 0 0 1.2rem rgb(240 180 76 / 0.2); }
-.cycle[data-stage="2"] .topo-pill { background: rgb(240 180 76 / 0.22); }
-.cycle[data-stage="3"] .topo-index { border-color: var(--signal); background: rgb(0 237 100 / 0.12); }
-.cycle[data-stage="3"] .topo-brief { border-color: var(--signal); box-shadow: 0 0 1rem rgb(0 237 100 / 0.16); }
-.cycle-cap { font-size: 0.85rem; color: #9fc2b7; margin-top: 0.8rem; }
-
-.cycle-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.65rem; }
-.cycle-list li { background: rgb(6 40 53 / 0.65); border: 1px solid var(--surface-rim); border-radius: 0.85rem; overflow: hidden; transition: border-color 200ms ease, background-color 200ms ease; }
-.cycle-step { width: 100%; display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 0.85rem; align-items: start; text-align: left; background: transparent; border: 0; color: inherit; font: inherit; padding: 0.9rem 1rem; cursor: pointer; }
-.cycle-num { display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; border: 1.5px solid #7fa596; font: 700 0.9rem/1 var(--display); color: #dcece5; margin-top: 0.1rem; }
-.cycle-step-copy { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
-.cycle-step-title { font: 700 1.08rem/1.2 var(--display); color: #fbf6ef; }
-.cycle-step-summary { font-size: 0.94rem; line-height: 1.45; color: #c7dfd6; }
-.cycle-step[aria-selected="true"] .cycle-num { background: var(--signal); border-color: var(--signal); color: var(--ink); }
-.cycle[data-stage="2"] .cycle-step[aria-selected="true"] .cycle-num { background: var(--watch-amber); border-color: var(--watch-amber); color: var(--ink); }
-.cycle-list li:has(.cycle-step[aria-selected="true"]) { border-color: var(--signal); background: rgb(8 48 63 / 0.92); }
-.cycle[data-stage="2"] .cycle-list li:has(.cycle-step[aria-selected="true"]) { border-color: var(--watch-amber); }
-.cycle-detail { display: none; padding: 0 1rem 0.95rem 3.85rem; }
-.cycle[data-stage="0"] [data-cycle-panel="0"],
-.cycle[data-stage="1"] [data-cycle-panel="1"],
-.cycle[data-stage="2"] [data-cycle-panel="2"],
-.cycle[data-stage="3"] [data-cycle-panel="3"] { display: block; }
-.cycle-code { margin: 0; padding: 0.7rem 0.85rem; background: #021822; border: 1px solid rgb(127 165 150 / 0.22); border-radius: 0.5rem; color: #c8f7dc; font-size: 0.82rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: break-word; }
-
-.hero-dial { overflow-x: clip; overflow-clip-margin: 1.25rem; }
-
-.hero-dial { overflow-x: clip; overflow-clip-margin: 1.25rem; }
-.dial-box { position: relative; width: 100%; max-width: 35rem; aspect-ratio: 1; margin-inline: auto; }
-.dial-box canvas, .dial { display: block; width: 100%; height: 100%; }
-/* The dial is drawn in ink, so on the night it sits on its own moon. */
-.dial-box, .day-dial { border-radius: 50%; background: radial-gradient(circle closest-side, #f3f8f5 99%, transparent 100%); box-shadow: 0 0 5rem rgb(0 237 100 / 0.18); }
-.dial-box canvas { position: absolute; inset: 0; }
-/* The labels stay in the SVG above the canvas, which is appended after it. */
-.dial-box .dial { position: relative; z-index: 1; }
-html[data-renderer="poster"] .dial-box canvas, html[data-renderer="poster"] .hand-caption { visibility: hidden; }
-html:not([data-renderer="poster"]) .dial-box .dial-marks { visibility: hidden; }
-.dial text { fill: var(--ink); font-family: var(--text); }
-.dial .dial-arc { fill: var(--paper); font-size: 15px; letter-spacing: 0.02em; }
-.dial .dial-hour { font-size: 17px; font-weight: 700; }
-.dial .dial-time { font-family: var(--display); font-size: 40px; font-weight: 750; }
-.dial .dial-note { font-size: 17px; }
-.caveat { font-weight: 700; margin-top: 1rem; }
-.keys { list-style: none; padding: 0; margin: 0 0 0.75rem; font-size: 0.95rem; }
-.keys li { display: grid; grid-template-columns: 1.6rem 1fr; align-items: baseline; margin-bottom: 0.3rem; }
-.key { display: inline-block; justify-self: center; }
-.key-tick { width: 2px; height: 0.95rem; background: var(--ink); }
-.key-dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--amber); }
-.key-diamond { width: 0.55rem; height: 0.55rem; background: var(--amber); rotate: 45deg; }
-.key-brief { width: 0.8rem; height: 0.8rem; border-radius: 50%; background: var(--amber); }
-.key-night { width: 1.1rem; height: 0.75rem; background: var(--night); }
-.hand-caption { font-size: 0.95rem; }
-
-.pillars { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1.25rem; margin: 0; }
-.night .limit, .night .status { color: inherit; border-color: var(--signal); }
-.pillars li { background: rgb(6 40 53 / 0.65); border: 1px solid var(--surface-rim); border-top: 3px solid var(--signal); border-radius: 0.85rem; padding: 1.25rem; display: flex; flex-direction: column; }
-.limit { color: var(--ink); border-left: 4px solid var(--amber); padding-left: 0.8rem; font-size: 0.96rem; margin-top: auto; margin-bottom: 0; }
-
-.improvements-head { margin-bottom: 1.25rem; }
-.improvements-head p { color: #c7dfd6; margin-bottom: 0; }
-.improvements-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 1.25rem; }
-.improvements-list li { background: rgb(4 28 38 / 0.75); border: 1px solid var(--surface-rim); border-left: 4px solid var(--watch-amber); border-radius: 0.75rem; padding: 1.15rem 1.25rem; }
-.improvements-list h3 { font-size: 1.1rem; margin-bottom: 0.4rem; }
-.improvements-list p { margin: 0; font-size: 0.95rem; color: #c7dfd6; }
-
-.messages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 2rem; align-items: start; margin-bottom: 1.5rem; }
-.messages figcaption { margin-bottom: 0.6rem; }
-.dawn { background: linear-gradient(var(--ink), #2c4b55 22%, #b99a8f 58%, var(--paper)); padding-top: clamp(1rem, 4vw, 3rem); }
-.dawn-art { display: block; width: 100%; }
-.dawn-art img { display: block; width: 100%; height: min(66vw, 52rem); object-fit: cover; object-position: 50% 70%; mask-image: linear-gradient(transparent, #000 22%, #000 80%, transparent); }
-.gate-art img { display: block; width: 100%; height: auto; border-radius: 1rem; margin-bottom: 1.25rem; }
 .message { margin: 0; background: #fff; border: 1px solid var(--line); border-radius: 1.25rem 1.25rem 1.25rem 0.25rem; padding: 1.2rem 1.35rem; white-space: pre-wrap; overflow-wrap: anywhere; box-shadow: 0 0.5rem 1.5rem rgb(0 30 43 / 0.06); }
-
-.day-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(2rem, 5vw, 4.5rem); }
-.day-dial { position: sticky; top: 1.5rem; align-self: start; width: 100%; max-width: 32rem; aspect-ratio: 1; }
-.night .moments li { border-color: #1d4650; }
-/* The legend uses the dial's colours, so it sits on the dial's paper. */
-.night .keys { background: #f3f8f5; color: var(--ink); border-radius: 1rem; padding: 1rem 1.1rem; }
-.night :focus-visible, .top :focus-visible { outline-color: var(--signal); }
-.day-hand { display: none; }
-.moments { list-style: none; margin: 0; padding: 0; }
-.moments li { border-top: 1px solid var(--line); padding-block: 1.5rem; }
-.moment-time { font: 750 2rem/1 var(--display); margin-bottom: 0.4rem; }
-.moments dt { font-weight: 700; }
-.moments dd { margin: 0 0 0.8rem; }
-
-.split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: clamp(2rem, 5vw, 4.5rem); align-items: start; }
 .card { background: #fff; border: 1px solid var(--line); border-radius: 0.85rem; border-top: 6px solid var(--amber); padding: 1.3rem; box-shadow: 0 0.75rem 2rem rgb(0 30 43 / 0.07); }
-.card-tool { font: 700 1.15rem var(--display); }
-.card dt { font-weight: 700; }
-.card dd { margin: 0 0 0.8rem; }
 .card pre { margin: 0; white-space: pre-wrap; }
-.card-where { font-size: 0.95rem; }
-.card-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0; }
-.card-opens { margin: 0.9rem 0; font-size: 0.95rem; }
-.fake { display: flex; align-items: center; border: 2px solid var(--ink); border-radius: 0.4rem; padding: 0.35rem 1rem; font-weight: 700; }
-.approve-fake { flex: 1; min-width: 0; border-style: dashed; background: var(--paper); }
-.approve figcaption { margin-top: 0.75rem; font-size: 0.95rem; }
-
-table { border-collapse: collapse; width: 100%; max-width: 62rem; margin-bottom: 1.5rem; }
-th, td { text-align: left; vertical-align: top; border-top: 1px solid var(--line); padding: 0.85rem 1rem 0.85rem 0; }
-thead th { border-top: 0; border-bottom: 2px solid var(--ink); }
-tbody th { width: 14rem; }
-
-.steps { padding-left: 1.4rem; max-width: 62rem; }
-.steps li { padding-left: 0.4rem; margin-bottom: 1.5rem; }
-.steps li::marker { font: 700 1.25rem var(--display); }
-pre { font: 0.9rem/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.steps pre { background: var(--night); color: var(--paper); padding: 1rem 1.25rem; border-radius: 0.5rem; white-space: pre-wrap; overflow-wrap: break-word; }
-/* A wrapped command's continuation is indented, so it does not read as the next command. */
-.steps pre .line { display: block; padding-left: 2ch; text-indent: -2ch; }
-#status { border-top: 3px solid var(--ink); margin-top: clamp(2.5rem, 7vw, 5.5rem); padding-block: 2.5rem 3rem; }
-.files { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; margin-bottom: 1.5rem; }
-
-@media (max-width: 56rem) {
-  .watch, .split, .cycle-grid, .hero-text { grid-template-columns: minmax(0, 1fr); }
-  /* Text first, then the tall art under it: no words over the towers on a small screen. */
-  .hero { min-height: 0; }
-  .hero::before { display: none; }
-  .hero-art { grid-area: 2 / 1; }
-  .hero-text { grid-area: 1 / 1; padding-block: 1.5rem 1.25rem; gap: 1.25rem; }
-  /* In the flow, so a menu that wraps at large text sizes pushes the headline down instead of covering it. */
-  .top { position: static; width: 100%; padding-inline: 1.25rem; background: var(--ink); }
-  .hero-copy { max-width: 36rem; }
-  .day-grid { display: block; }
-  /* Not sticky in one column: the headings would slide under it, and a dial small enough to leave room cannot be read. */
-  .day-dial { position: static; max-width: 35rem; margin-inline: auto; }
-}
-@media (max-width: 42rem) {
-  .topo { grid-template-columns: minmax(0, 1fr); }
-}
-@media (max-width: 40rem) {
-  body { font-size: 1rem; }
-  .top nav { font-size: 0.95rem; gap: 0 1.1rem; }
-  .lede { font-size: 1.05rem; }
-  .cycle-detail { padding: 0 0.85rem 0.85rem 0.85rem; }
-  /* The dial's text is sized in its own 460-unit box, which is narrow here. */
-  .dial .dial-arc { font-size: 18px; }
-  .dial .dial-hour { font-size: 20px; }
-  .dial .dial-note { font-size: 19px; }
-  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  tbody tr, tbody th, tbody td { display: block; width: auto; }
-  tbody td { border-top: 0; padding-top: 0; }
-  tbody th { padding-bottom: 0.25rem; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .hero-card, .hero-pulse { animation: none; }
-  .action, .topo-cluster, .topo-box, .topo-brief, .topo-node, .topo-index, .topo-link, .topo-pill, .cycle-list li { transition: none; }
-}
-
-@keyframes day-hand {
-  0% { transform: rotate(0deg); }
-  25% { transform: rotate(101.25deg); }
-  45% { transform: rotate(105deg); }
-  75% { transform: rotate(240deg); }
-  100% { transform: rotate(330deg); }
-}
-@supports (animation-timeline: view()) and (animation-range: contain) {
-  /* The scrub needs the sticky dial beside the list, so it stays with the two-column layout. */
-  @media (prefers-reduced-motion: no-preference) and (min-width: 56.01rem) {
-    .day-grid { view-timeline: --day block; }
-    .moments li { min-height: 55vh; }
-    .moments li:last-child { min-height: 30vh; }
-    /* Longhands, with the timeline in its own rule: the CSS minifier folds it into the animation shorthand, which browsers reject. */
-    .day-hand { display: inline; animation: day-hand 1ms linear both; }
-    .day-grid .day-hand { animation-timeline: --day; animation-range: contain; }
-  }
-}
+.night { background: var(--ink); color: #dcece5; }
+.night a { color: #dcece5; }
+.night h1, .night h2, .night h3 { color: #fbf6ef; }
+.night :focus-visible, .top :focus-visible { outline-color: var(--signal); }

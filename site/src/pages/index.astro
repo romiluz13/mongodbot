@@ -1,295 +1,130 @@
 ---
 import display from "@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2?url";
-import Dial from "../components/Dial.astro";
+import { getImage } from "astro:assets";
 import Mark from "../components/Mark.astro";
-import WatchCycle from "../components/WatchCycle.astro";
+import nightWide from "../assets/night-wide.jpg";
+import nightTall from "../assets/night-tall.jpg";
 import { copy } from "../data/copy.mjs";
 import { repository } from "../data/repository.mjs";
-import { rows } from "../data/schedule.mjs";
-import { getImage } from "astro:assets";
-import heroWide from "../assets/hero.jpg";
-import heroTall from "../assets/hero-tall.jpg";
-import dawn from "../assets/dawn.jpg";
-import gate from "../assets/gate.jpg";
 import "../styles/global.css";
+import "../styles/home.css";
 
-const { art, hero, cycle, dial, pillars, improvements, says, day, approve, leaves, quickstart, status } = copy;
-const row = (id) => rows.find((r) => r.id === id);
-const file = (path) => `${repository}/blob/HEAD/${path}`;
-const command = (code) => (repository ? code.replace("<address of this repository>", repository) : code);
+const { hero, watch, find, ask, brief, learned, get } = copy;
 const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
-// Art direction: a wide scene beside the headline, a tall crop under it on a phone.
-const sized = async (image, widths) => (await Promise.all(widths.map(async (width) => `${(await getImage({ src: image, width, format: "avif", quality: 58 })).src} ${width}w`))).join(", ");
-const picture = {
-  wide: await sized(heroWide, [1280, 1800, 2400]),
-  tall: await sized(heroTall, [640, 960]),
-  dawn: await sized(dawn, [720, 1200, 1800]),
-  gate: await sized(gate, [640, 1000, 1400]),
-};
-const fallback = {
-  hero: (await getImage({ src: heroWide, width: 1600, format: "webp", quality: 70 })).src,
-  dawn: (await getImage({ src: dawn, width: 1200, format: "webp", quality: 70 })).src,
-  gate: (await getImage({ src: gate, width: 1000, format: "webp", quality: 70 })).src,
-};
+const file = (path) => `${repository}/blob/HEAD/${path}`;
+const command = repository ? get.code.replace("<address of this repository>", repository) : get.code;
+const sized = async (image, widths) => (await Promise.all(widths.map(async (width) => `${(await getImage({ src: image, width, format: "avif", quality: 55 })).src} ${width}w`))).join(", ");
+const wide = await sized(nightWide, [1280, 1920]);
+const tall = await sized(nightTall, [780]);
+const fallback = (await getImage({ src: nightWide, width: 1280, format: "webp", quality: 65 })).src;
 ---
 <!doctype html>
-<html lang="en" data-renderer="poster">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#001e2b" />
+    <meta name="theme-color" content="#00141c" />
     <title>{copy.title}</title>
-    <meta name="description" content={hero.subline.text + " " + hero.limit.text} />
+    <meta name="description" content={copy.description.text} />
     <link rel="icon" href={base + "favicon.svg"} type="image/svg+xml" />
     <link rel="preload" href={display} as="font" type="font/woff2" crossorigin />
   </head>
-  <body>
+  <body class="home">
     <a class="skip" href="#content">{copy.skip}</a>
-    <header class="top wrap">
+    <div class="stage" aria-hidden="true">
+      <picture>
+        <source media="(max-width: 56rem), (max-aspect-ratio: 1/1)" srcset={tall} sizes="100vw" type="image/avif" />
+        <source srcset={wide} sizes="100vw" type="image/avif" />
+        <img src={fallback} width="1920" height="1200" alt="" fetchpriority="high" />
+      </picture>
+      <canvas data-scene></canvas>
+    </div>
+    <header class="top">
       <a class="brand" href={base}><Mark /> <span>{copy.name}</span></a>
-      <nav aria-label={copy.nav.label}>
-        <a href={base + "demo/"}>{copy.nav.demo}</a>
-        <a href="#quickstart">{copy.nav.quickstart}</a>
-        <a href="#leaves">{copy.nav.leaves}</a>
-        <a href="#status">{copy.nav.status}</a>
-        {repository && <a href={repository}>{copy.nav.source}</a>}
-      </nav>
+      {repository && <a class="source" href={repository}>{hero.source}</a>}
     </header>
+    <button type="button" class="motion" data-motion data-play={copy.play} aria-label={copy.pause} hidden><span aria-hidden="true"></span></button>
 
     <main id="content">
-      <div class="night">
-      <section class="hero" aria-labelledby="hero-h">
-        <picture class="hero-art">
-          <source media="(max-width: 56rem)" srcset={picture.tall} sizes="100vw" type="image/avif" />
-          <source srcset={picture.wide} sizes="100vw" type="image/avif" />
-          <img src={fallback.hero} width="2400" height="1350" alt={art.hero} fetchpriority="high" />
-        </picture>
-        <div class="hero-text wrap">
-          <div class="hero-copy">
-            <h1 id="hero-h">{hero.awake.text.split(" ").map((word) => (word.includes("-") ? <><span class="whole">{word}</span>{" "}</> : word + " "))}</h1>
-            <p class="lede">{hero.promise.text}</p>
-            <p class="buttons">
-              <a class="action" href="#quickstart">{hero.action}</a>
-              <a class="action quiet" href={base + "demo/"}>{hero.demo}</a>
-              {repository && <a class="action quiet" href={repository}>{hero.source}</a>}
-            </p>
-            <p class="small">{day.missed.text}</p>
-          </div>
-          <aside class="hero-card" aria-label={hero.card.badge}>
-            <div class="hero-card-top">
-              <span class="hero-card-state"><span class="hero-pulse" aria-hidden="true"></span>{hero.card.state}</span>
-              <span class="hero-card-badge">{hero.card.badge}</span>
-            </div>
-            <p class="hero-card-tool">{hero.card.tool}</p>
-            <p class="hero-card-target">{hero.card.target}</p>
-            <pre class="hero-card-keys">{hero.card.keys}</pre>
-            <p class="hero-card-ev">{hero.card.evidence}</p>
-            <p class="hero-card-foot">
-              <span>{hero.card.note}</span>
-              <a href="#cycle">{hero.card.link}</a>
-            </p>
-          </aside>
+      <section class="beat" data-beat aria-labelledby="hero-h">
+        <div class="say">
+          <h1 id="hero-h">{hero.heading.text.split(" ").map((word) => (word.includes("-") ? <><span class="whole">{word}</span>{" "}</> : word + " "))}</h1>
+          <p>{hero.lede.text}</p>
+          <p class="buttons">
+            <a class="action" href="#get">{hero.action}</a>
+            <a class="action quiet" href={base + "demo/"}>{hero.demo}</a>
+          </p>
         </div>
       </section>
 
-      <WatchCycle cycle={cycle} />
-
-      <section class="wrap watch" aria-labelledby="watch-h">
-        <div class="hero-about">
-          <h2 id="watch-h">{hero.watchHeading}</h2>
-          <p class="lede">{hero.headline.text}</p>
-          <p>{hero.subline.text} {hero.limit.text}</p>
-          <p class="status">{hero.status.text}</p>
-          <p>{hero.providers.text} <a href="#leaves">{hero.providersLink}</a>.</p>
+      <section class="beat" data-beat aria-labelledby="watch-h">
+        <div class="say">
+          <h2 id="watch-h">{watch.heading.text}</h2>
+          <p>{watch.text.text}</p>
         </div>
-        <figure class="hero-dial">
-          <div class="dial-box" data-dial3d>
-            <Dial id="hero" />
-          </div>
-          <figcaption>
-            <p class="caveat">{dial.while.text} {dial.zone.text}</p>
-            <ul class="keys">
-              {dial.keys.map((key) => (
-                <li><span class={"key key-" + key.mark} aria-hidden="true"></span>{key.text}</li>
-              ))}
-            </ul>
-            <p class="hand-caption">{dial.handCaption}</p>
-          </figcaption>
-        </figure>
       </section>
 
-      <section class="wrap" aria-labelledby="pillars-h">
-        <h2 id="pillars-h">{pillars.heading}</h2>
-        <ul class="pillars">
-          {pillars.items.map((item) => (
-            <li>
-              <h3>{item.name}</h3>
-              <p>{item.does.text}</p>
-              <p class="limit"><strong>{pillars.limitLabel}</strong> {item.limit.text}</p>
-            </li>
-          ))}
-        </ul>
+      <section class="beat" data-beat aria-labelledby="find-h">
+        <div class="say">
+          <h2 id="find-h"><span class="count" data-count aria-hidden="true">{find.number}</span><span class="for-readers">{find.number}</span> {find.heading}</h2>
+          <p>{find.text.text}</p>
+          <p class="example">{find.example}</p>
+        </div>
       </section>
 
-      {improvements.items.length > 0 && (
-        <section class="wrap improvements" id="improvements" aria-labelledby="improvements-h">
-          <div class="improvements-head">
-            <h2 id="improvements-h">{improvements.heading}</h2>
-            <p class="measure">{improvements.intro}</p>
+      <section class="beat" data-beat aria-labelledby="ask-h">
+        <div class="say">
+          <h2 id="ask-h">{ask.heading.text}</h2>
+          <div class="ticket">
+            <p class="ticket-tool">{ask.card.tool}</p>
+            <p><code>{ask.card.target} <span class="whole">{ask.card.keys}</span></code></p>
+            <button type="button" class="action approve" data-approve data-done={ask.card.approved} hidden>{ask.card.approve}</button>
           </div>
-          <ul class="improvements-list">
-            {improvements.items.map((item) => (
-              <li>
-                <h3>{item.title}</h3>
-                <p>{item.summary.text}</p>
-              </li>
-            ))}
+          <p class="answer" role="status" data-answer><span class="before" hidden>{ask.before}</span><span class="after" hidden><strong>{ask.number}</strong> {ask.after}</span></p>
+        </div>
+      </section>
+
+      <section class="beat dawn" data-beat aria-labelledby="brief-h">
+        <div class="say">
+          <h2 id="brief-h">{brief.heading.text}</h2>
+          <div class="ticket message-card">
+            <p class="ticket-tool">{brief.title}</p>
+            <p data-brief data-done={brief.done}>{brief.waiting}</p>
+            {brief.rest.map((line) => <p class="calm">{line}</p>)}
+          </div>
+        </div>
+      </section>
+
+      <div class="day" data-cover>
+        <section class="learned" aria-labelledby="learned-h">
+          <h2 id="learned-h">{learned.heading}</h2>
+          <ul>
+            {learned.items.map((item) => <li>{item.text}{item.optional && <> <small>{learned.optional}</small></>}</li>)}
           </ul>
         </section>
-      )}
 
-      <section class="wrap day" aria-labelledby="day-h">
-        <h2 id="day-h">{day.heading}</h2>
-        <p class="measure">{day.intro.text} {day.missed.text} {day.providers.text} <a href="#leaves">{hero.providersLink}</a>.</p>
-        <div class="day-grid">
-          <div class="day-dial"><Dial id="day" hand /></div>
-          <ol class="moments">
-            {day.moments.map((moment) => (
-              <li>
-                <p class="moment-time">{moment.time}</p>
-                <h3>{moment.title}</h3>
-                {moment.rows.length > 0 && (
-                  <dl>
-                    {moment.rows.map((id) => (
-                      <div>
-                        <dt>{row(id).when}</dt>
-                        <dd>{row(id).what}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-                {moment.note && <p>{moment.note.text}</p>}
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
-
-      </div>
-
-      <div class="dawn">
-        <picture class="dawn-art">
-          <source srcset={picture.dawn} sizes="(max-width: 74rem) 100vw, 74rem" type="image/avif" />
-          <img src={fallback.dawn} width="1800" height="1200" alt={art.dawn} loading="lazy" />
-        </picture>
-      </div>
-
-      <section class="wrap says" aria-labelledby="says-h">
-        <h2 id="says-h">{says.heading}</h2>
-        <div class="messages">
-          {says.messages.map((message) => (
-            <figure>
-              <figcaption>{message.caption.text}</figcaption>
-              <blockquote class="message">{message.body}</blockquote>
-            </figure>
-          ))}
-        </div>
-        <p class="measure">{says.removed.text} <strong>{says.limit.text}</strong></p>
-      </section>
-
-      <section class="wrap approve" aria-labelledby="approve-h">
-        <h2 id="approve-h">{approve.heading}</h2>
-        <div class="split">
-          <div>
-            <picture class="gate-art">
-              <source srcset={picture.gate} sizes="(max-width: 56rem) 100vw, 40rem" type="image/avif" />
-              <img src={fallback.gate} width="1400" height="933" alt={art.gate} loading="lazy" />
-            </picture>
-            <p>{approve.how.text}</p>
-            <p>{approve.sentinel}</p>
-            <h3>{approve.limitsHeading}</h3>
-            {approve.limits.map((limit) => <p>{limit.text}</p>)}
+        <section class="get" id="get" aria-labelledby="get-h">
+          <h2 id="get-h">{get.heading}</h2>
+          <div class="command">
+            <pre><code>{command.split(/(?<=[a-z]\/)/).map((part, i) => <>{i > 0 && <wbr />}{part}</>)}</code></pre>
+            <button type="button" data-copy data-done={get.copied} hidden>{get.copy}</button>
           </div>
-          <figure>
-            <div class="card card-list">
-              <p class="card-tool">{approve.card.tool}</p>
-              <p><strong>{approve.card.state}</strong></p>
-              <p>{approve.card.effect}</p>
-              <p class="card-where">{approve.card.target}</p>
-              <p class="card-actions"><span class="fake">{approve.card.review}</span></p>
-            </div>
-            <p class="card-opens">{approve.card.opens}</p>
-            <div class="card card-view">
-              <p class="card-tool">{approve.card.viewTitle}</p>
-              <dl>
-                <dt>{approve.card.effectLabel}</dt>
-                <dd>{approve.card.effect}</dd>
-                <dt>{approve.card.commandLabel}</dt>
-                <dd><pre>{approve.card.command}</pre></dd>
-              </dl>
-              <p class="card-actions"><span class="fake">{approve.card.reject}</span> <span class="fake approve-fake">{approve.card.approveWaiting}</span></p>
-            </div>
-            <figcaption>{approve.card.caption}</figcaption>
-          </figure>
-        </div>
-      </section>
-
-      <section class="wrap" id="leaves" aria-labelledby="leaves-h">
-        <h2 id="leaves-h">{leaves.heading}</h2>
-        <p class="measure">{leaves.intro.text}</p>
-        <table>
-          <thead><tr><th scope="col">{leaves.who}</th><th scope="col">{leaves.what}</th></tr></thead>
-          <tbody>
-            {leaves.rows.map(([who, what]) => <tr><th scope="row">{who}</th><td>{what.text}</td></tr>)}
-          </tbody>
-        </table>
-        <p class="measure"><strong>{leaves.warning.text}</strong></p>
-      </section>
-
-      <section class="wrap" id="quickstart" aria-labelledby="quickstart-h">
-        <h2 id="quickstart-h">{quickstart.heading}</h2>
-        <p class="measure">{quickstart.plan.text}</p>
-        <p class="measure">{quickstart.needs.text}</p>
-        <p class="measure">{quickstart.readme} {repository ? <a href={file("docs/setup.md")}>{quickstart.readmeLink}</a> : quickstart.noRepository}</p>
-        <ol class="steps">
-          {quickstart.steps.map((step) => (
-            <li>
-              <h3>{step.title}</h3>
-              {step.text && <p>{step.text.text}</p>}
-              {step.section && repository && <p><a href={file("docs/setup.md#" + step.section.anchor)}>{step.section.label}</a></p>}
-              {step.warning && <p class="limit"><strong>{step.warning.text}</strong></p>}
-              {[{ code: step.code }, step.then ?? {}].map((block) => (
-                <>
-                  {block.text && <p>{block.text.text}</p>}
-                  {block.code && (
-                    <pre><code>{command(block.code).split("\n").map((line, i, lines) => <span class="line">{(i < lines.length - 1 ? line + "\n" : line).split(/(?<=\/|:-)/).map((part, n) => <>{n > 0 && <wbr />}{part}</>)}</span>)}</code></pre>
-                  )}
-                </>
-              ))}
-            </li>
-          ))}
-        </ol>
-      </section>
+          {repository ? (
+            <p class="buttons">
+              <a class="action" href={file("docs/setup.md")}>{get.setup}</a>
+              <a class="action quiet" href={base + "demo/"}>{hero.demo}</a>
+            </p>
+          ) : <p>{get.noRepository}</p>}
+          <footer>
+            <p>{get.small.text}</p>
+            {repository && <p><a href={repository + "#what-leaves-your-machine"}>{get.leaves}</a> <a href={file("LICENSE")}>{get.licence}</a></p>}
+          </footer>
+        </section>
+      </div>
     </main>
 
-    <footer class="wrap" id="status" aria-labelledby="status-h">
-      <h2 id="status-h">{status.heading}</h2>
-      <p class="measure">{status.line.text}</p>
-      <p class="measure">{status.preview.text}</p>
-      <p class="measure">{status.cloud.text} {status.costs.text}</p>
-      <p class="measure">{status.licence.text}</p>
-      {repository && (
-        <nav class="files" aria-label={status.links.label}>
-          <a href={file("README.md#quickstart")}>{status.links.readme}</a>
-          <a href={file("LICENSE")}>{status.links.licence}</a>
-          <a href={file("SECURITY.md")}>{status.links.security}</a>
-        </nav>
-      )}
-      <p class="brand"><Mark size={22} /> <span>{copy.name}</span></p>
-    </footer>
-
     <script>
-      import "../scripts/boot.mjs";
+      import "../scripts/home.mjs";
     </script>
   </body>
 </html>
