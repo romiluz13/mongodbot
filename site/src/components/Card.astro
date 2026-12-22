@@ -1,0 +1,17 @@
+---
+import { copy } from "../data/copy.mjs";
+
+const { title, description } = Astro.props;
+// Chat apps and social sites fetch the picture themselves, so its address has to be a whole one.
+const image = new URL(import.meta.env.BASE_URL.replace(/\/?$/, "/") + "card.jpg", Astro.site).href;
+---
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content={copy.name} />
+<meta property="og:title" content={title} />
+<meta property="og:description" content={description} />
+<meta property="og:url" content={new URL(Astro.url.pathname, Astro.site).href} />
+<meta property="og:image" content={image} />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="A small robot with a lantern keeps watch in front of three towers of documents at night." />
+<meta name="twitter:card" content="summary_large_image" />

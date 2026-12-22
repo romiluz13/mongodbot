@@ -1,6 +1,7 @@
 ---
 import display from "@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2?url";
 import { getImage } from "astro:assets";
+import Card from "../components/Card.astro";
 import Mark from "../components/Mark.astro";
 import nightWide from "../assets/night-wide.jpg";
 import nightTall from "../assets/night-tall.jpg";
@@ -26,6 +27,7 @@ const fallback = (await getImage({ src: nightWide, width: 1280, format: "webp", 
     <meta name="theme-color" content="#00141c" />
     <title>{copy.title}</title>
     <meta name="description" content={copy.description.text} />
+    <Card title={copy.title} description={copy.description.text} />
     <link rel="icon" href={base + "favicon.svg"} type="image/svg+xml" />
     <link rel="preload" href={display} as="font" type="font/woff2" crossorigin />
   </head>

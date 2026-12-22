@@ -210,3 +210,12 @@ test("the published heading and README share the MongoDBot slogan", () => {
   assert.ok(readFileSync(path.join(ROOT, "README.md"), "utf8").includes(slogan));
   assert.ok(visible.includes(slogan));
 });
+
+test("a shared link shows a picture: a whole address, and the file is in the build", () => {
+  for (const page of ["index.html", "demo/index.html"]) {
+    const [, image] = /<meta property="og:image" content="([^"]+)"/.exec(readFileSync(path.join(DIST, page), "utf8")) ?? [];
+    assert.match(image ?? "", /^https?:\/\/[^/]+\/.*card\.jpg$/, page);
+  }
+  assert.ok(existsSync(path.join(DIST, "card.jpg")));
+  assert.match(readFileSync(path.join(SITE, "../.github/workflows/pages.yml"), "utf8"), /SITE_ORIGIN="https:\/\/\$\{GITHUB_REPOSITORY_OWNER\}\.github\.io"/, "the deployed page names its own address, not localhost");
+});

@@ -1,5 +1,6 @@
 ---
 import display from "@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2?url";
+import Card from "../components/Card.astro";
 import Mark from "../components/Mark.astro";
 import { copy } from "../data/copy.mjs";
 import { brief, briefAfterApprove, briefAfterReject, card } from "../data/demo.mjs";
@@ -17,6 +18,7 @@ const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
     <meta name="theme-color" content="#001e2b" />
     <title>One day with MongoDBot: an invented demo</title>
     <meta name="description" content="An invented day: the morning brief, a fix card you approve or reject, and what MongoDBot tells you afterwards. No cluster is connected." />
+    <Card title="One day with MongoDBot: an invented demo" description="An invented day: the morning brief, a fix card you approve or reject, and what MongoDBot tells you afterwards. No cluster is connected." />
     <link rel="icon" href={base + "favicon.svg"} type="image/svg+xml" />
     <link rel="preload" href={display} as="font" type="font/woff2" crossorigin />
   </head>

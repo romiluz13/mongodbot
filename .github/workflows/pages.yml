@@ -37,7 +37,7 @@ jobs:
           cache-dependency-path: site/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       # The site is served under /<repository name>/ on GitHub Pages.
-      - run: SITE_BASE="/${GITHUB_REPOSITORY#*/}/" pnpm run build
+      - run: SITE_ORIGIN="https://${GITHUB_REPOSITORY_OWNER}.github.io" SITE_BASE="/${GITHUB_REPOSITORY#*/}/" pnpm run build
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site/dist

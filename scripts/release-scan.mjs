@@ -259,6 +259,7 @@ export function scanText(file, text, { names = NAME_HASHES, depth = 0 } = {}) {
 // changed file has to be opened again.
 export const REVIEWED = {
   // A screenshot of the chat page filled with invented data; its only PNG chunks are IHDR, IDAT and IEND.
+  "site/public/card.jpg": ["41b27e24337fa7e1024f9bdb553435476a0d4b9b135f7120cdb9c32ff5b2a6c7"],
   "site/src/assets/hero.jpg": ["df3ac736631dc136afc081815ee5db812cdba78d929b5f6349c72f0b83a8e7d9"],
   "site/src/assets/night-wide.jpg": ["b90bec7f2c017abda2605ace77d8f0165b066730977daa4cec307357e6b9f83f"],
   "site/src/assets/night-tall.jpg": ["5a3dd382e35cba3380cf6f06ce15f2a011b6f9f753f8b34f68519e5be5853ea6"],
