@@ -640,7 +640,9 @@ describe("the summary comes early enough, and keeps what the run needs (C1)", ()
     for (const item of [model.calls.find((found) => !found.inHelper)!, model.calls.find((found) => found.inHelper)!]) {
       const system = textOf(item.messages.find((message) => SystemMessage.isInstance(message)));
       expect(system).toContain("# Watch-mode diagnosis");
-      expect(system).toContain("**R7. The live list wins.**");
+      expect(system).toContain("## Diagnose in this order");
+      expect(system).toContain("**Use only the tools in your list.**");
+      expect(system).toContain("Never run a full diagnosis or an executing probe");
       expect(system).toContain("## Result");
       expect(system).not.toContain("description: Diagnose the one watched MongoDB deployment from telemetry and metadata with no shell.\n---");
       // The run boundary is the last user message, so the procedure must not arrive as one.

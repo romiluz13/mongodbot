@@ -12,7 +12,7 @@ const SHORT_TITLE_CHARS = 100;
 const EVENTS = ["acknowledged", "snoozed", "resolved", "ignored"];
 
 const LAST_SEGMENT = { vitals: true, backups: true, data_size: true, events: true };
-const SECOND_SEGMENT = { access_list: true, db_users: true, auditing: true };
+const SECOND_SEGMENT = { access_list: true, db_users: true, auditing: true, query_shapes: true };
 
 // A kind is the detector and the finding type, so "access_list:open" and "access_list:temporary" are learned apart, and a cluster, database, address or event id never splits one.
 function kindOf(finding) {
@@ -94,8 +94,20 @@ function arrange(items, records) {
       changed = index < defaultIndex[item._id];
     }
     const title = stance === "quiet" ? text : item.title;
-    return { item, title, note: changed ? reason : null, text: changed ? title + " (" + reason + ")" : title };
+    return { item, stance, title, note: changed ? reason : null, text: changed ? title + " (" + reason + ")" : title };
   });
+}
+
+// Among the first `shown` lines, a favoured item goes before others equal in severity, habit and time. Only there: past a cut it would take another's place.
+function favour(lines, isFavoured, shown) {
+  const equals = (a, b) => a.item.severity === b.item.severity && a.stance === b.stance && a.item.firstSeen.getTime() === b.item.firstSeen.getTime();
+  const head = [];
+  lines.slice(0, shown).forEach((line) => {
+    let place = head.length;
+    while (isFavoured(line.item) && place > 0 && equals(head[place - 1], line) && !isFavoured(head[place - 1].item)) place--;
+    head.splice(place, 0, line);
+  });
+  return head.concat(lines.slice(shown));
 }
 
 // The tell must never wait on the record: a read that fails leaves the default order.
@@ -152,4 +164,4 @@ async function recordIgnored(deps, findings, at) {
   }
 }
 
-module.exports = { kindOf, stanceOf, shortTitle, arrange, loadRecords, recordEvent, recordResolution, recordIgnored, LEARN_MIN, RESOLUTION_DAYS, IGNORE_DAYS };
+module.exports = { kindOf, stanceOf, shortTitle, arrange, favour, loadRecords, recordEvent, recordResolution, recordIgnored, LEARN_MIN, RESOLUTION_DAYS, IGNORE_DAYS };

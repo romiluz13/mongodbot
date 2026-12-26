@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { writeChatUrl } from "../packages/mongodbot-local/src/runnerDir.mjs";
 import { main } from "./run.mjs";
@@ -43,7 +44,7 @@ test("--help prints usage with every flag and the command, and exits 0", async (
   const out = lines();
   const code = await main(["--help"], { out, err: lines(), chat: deadChat });
   assert.equal(code, 0);
-  for (const flag of ["--only", "--base", "--dry-run", "--traces", "--traces-ssh", "--probe-traces", "--timeout", "--token-file"]) assert.match(out.text(), new RegExp(flag));
+  for (const flag of ["--only", "--scenarios", "--base", "--dry-run", "--traces", "--traces-ssh", "--probe-traces", "--timeout", "--token-file"]) assert.match(out.text(), new RegExp(flag));
   assert.match(out.text(), /node evals\/run\.mjs/);
 });
 
@@ -55,6 +56,15 @@ test("--dry-run prints the plan for every scenario and sends nothing", async () 
   assert.match(out.text(), /out-of-scope/);
   assert.match(out.text(), /slow-search-index-polling/);
   assert.ok(out.out.filter((line) => /^\s*\d+\.\s/.test(line)).length >= 12);
+});
+
+test("--scenarios asks the questions of another folder, and the usual run asks none of them", async () => {
+  const [incidents, usual] = [lines(), lines()];
+  assert.equal(await main(["--dry-run", "--scenarios", fileURLToPath(new URL("./incidents", import.meta.url))], { out: incidents, err: lines(), chat: deadChat }), 0);
+  assert.match(incidents.text(), /Dry run: 10 scenarios, 10 questions/);
+  assert.match(incidents.text(), /waiting-behind-a-heavy-query/);
+  assert.equal(await main(["--dry-run"], { out: usual, err: lines(), chat: deadChat }), 0);
+  assert.doesNotMatch(usual.text(), /waiting-behind-a-heavy-query/);
 });
 
 test("--only runs the named scenarios; an unknown id is a usage error", async () => {

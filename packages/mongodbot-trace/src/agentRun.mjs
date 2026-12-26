@@ -17,6 +17,10 @@ import {
   createInputRedactor,
   evidenceIdFor,
   prepareMongoDBotInput,
+  registerFactSheetTool,
+  registerIncidentFileTool,
+  registerWriteProposalTool,
+  resolveOwner,
   withoutShellExecution,
 } from "@mongodbot/agent";
 import { tool } from "langchain";
@@ -86,8 +90,33 @@ function textOf(content) {
   return typeof content === "string" ? content : (content ?? []).map((block) => block.text ?? "").join("");
 }
 
-// The expert opening's own calls (expertOpening.ts): no step of the script made them.
-const OPENED_BY_CODE = /^(?:skill|knowledge)_/;
+// The opening's own calls (expertOpening.ts, factSheet.ts): no step of the script made them.
+const OPENED_BY_CODE = /^(?:skill|knowledge|facts|incident|changed)_/;
+
+const OWNER = resolveOwner({ timeZone: "Asia/Jerusalem", timeZoneLabel: "Israel time" });
+const STORE = { MONGODB_URI: "mongodb://unused", MONGODB_DATABASE: "mongodbot" };
+
+/** The gate's own collections, as the agent's tools read them. */
+const stateDatabase = (collections) => () => ({
+  collection: (name) => ({
+    find: (filter, { sort, limit }) => {
+      const found = Object.values(collections).find((held) => held.name === name).find(filter);
+      return (sort === undefined ? found : found.sort(sort)).limit(limit);
+    },
+  }),
+});
+
+/** The local tools a scheduled run opens with, and the one that records a proposal, over the gate's collections. */
+function stateTools({ collections, now, proposed }, { input, watchedTarget }) {
+  const registered = [];
+  const app = { tool: (spec) => (fn) => (registered.push(tool(async (args) => fn(args), spec)), fn) };
+  const currentPayload = () => input;
+  const store = { insertProposal: async (card) => void proposed.push(card), insertAudit: async () => {}, counts: async () => ({ open: 0, day: 0 }), chatPageServed: async () => true };
+  registerIncidentFileTool(app, { currentPayload, owner: OWNER });
+  registerFactSheetTool(app, { env: STORE, openDatabase: stateDatabase(collections), now, owner: OWNER });
+  registerWriteProposalTool(app, { env: STORE, openStore: () => store, now, owner: OWNER, currentPayload, target: watchedTarget, scratchDatabases: [] });
+  return registered;
+}
 
 // ls, read and downloadFiles over the agent's skills folder only; everything else is recorded and refused to run.
 class FakeSandboxBackend {
@@ -137,6 +166,7 @@ class ScriptedModel extends BaseChatModel {
   }
   async _generate(messages) {
     this.lastMessages = messages;
+    this.firstMessages ??= messages;
     let lastHuman = -1;
     messages.forEach((message, index) => {
       if (HumanMessage.isInstance(message)) lastHuman = index;
@@ -154,7 +184,7 @@ class ScriptedModel extends BaseChatModel {
   }
 }
 
-function fakeMcpTools(mcpCalls, { toolFaults, knowledgePages }) {
+function fakeMcpTools(mcpCalls, { toolFaults, knowledgePages, mcpAnswer }) {
   const names = [...READ_ONLY_MCP_TOOLS].filter((name) => name.startsWith("mongodb__")).concat(WRITE_CAPABLE_TOOLS);
   const knowledge = ["search_knowledge", "list_knowledge_sources"];
   return [...names, ...knowledge].map((name) =>
@@ -163,7 +193,7 @@ function fakeMcpTools(mcpCalls, { toolFaults, knowledgePages }) {
         mcpCalls.push({ name, args });
         if (toolFaults[name] !== undefined) throw new Error(toolFaults[name]);
         if (name === "search_knowledge") return searchKnowledge(args, knowledgePages);
-        return CANNED[name] ?? "[]";
+        return mcpAnswer?.(name, args) ?? CANNED[name] ?? "[]";
       },
       { name, description: `fake ${name}`, schema: z.object({}).passthrough() },
     ),
@@ -175,7 +205,8 @@ function fakeMcpTools(mcpCalls, { toolFaults, knowledgePages }) {
  * answer (a value or a function returning one). `input` is what the platform hands the agent (`{ payload }`
  * with the request's message merged into it). `toolFaults` maps a tool name to the message its fake throws, the way a
  * Managed MCP call that times out does (the r66 probe), and `knowledgePages` is what the knowledge base's HTTP
- * endpoint would return for `search_knowledge`.
+ * endpoint would return for `search_knowledge`. `mcpAnswer(name, args)` is what an MCP tool answers in place of the canned text. `state`
+ * is `{ collections, now, proposed }` of the gate the run was woken by: with it the run has the shipped tools that read that record.
  */
 export async function runRealAgent({
   input,
@@ -185,17 +216,21 @@ export async function runRealAgent({
   callPrefix = "",
   toolFaults = {},
   knowledgePages = [],
+  mcpAnswer,
+  watchedTarget = WATCHED,
+  state,
 }) {
   const mcpCalls = [];
   const backend = new FakeSandboxBackend();
   const model = new ScriptedModel(steps, callPrefix);
-  const tools = fakeMcpTools(mcpCalls, { toolFaults, knowledgePages });
-  const options = buildMongoDBotAgentOptions({ config: CONFIG, tools });
+  const tools = [...(state === undefined ? [] : stateTools(state, { input, watchedTarget })), ...fakeMcpTools(mcpCalls, { toolFaults, knowledgePages, mcpAnswer })];
+  const options = buildMongoDBotAgentOptions({ config: { ...CONFIG, watchedTarget }, tools });
   const { backend: assembledBackend, ...assembled } = assembleDeepAgent(options, {
     backend: withoutShellExecution(backend),
     skillSources: (sources) => sources.map((source) => path.join(AGENT_DIR, source)),
     watchMode: readFileSync(path.join(AGENT_DIR, "skills/watch-mode/SKILL.md"), "utf8"),
     onStep: async () => {},
+    ...(state === undefined ? {} : { owner: OWNER, currentPayload: () => input }),
   });
   const graph = createAgentEngineDeepAgent(model, assembledBackend, { ...assembled, checkpointer: memory });
   const redactMessage = createInputRedactor(CONFIG.inputGuard.mode);
@@ -215,6 +250,8 @@ export async function runRealAgent({
     registeredTools: tools.map((item) => item.name),
     backend,
     attempts,
+    opening: Object.fromEntries((model.firstMessages ?? []).filter((message) => ToolMessage.isInstance(message)).map((message) => [message.name, textOf(message.content)])),
+    replies: steps.map((step, index) => textOf(toolMessages.find((message) => message.tool_call_id === callIdOf(callPrefix, index))?.content)),
     humanTurns: model.lastMessages.filter((message) => HumanMessage.isInstance(message)).length,
     humanTexts: model.lastMessages.filter((message) => HumanMessage.isInstance(message)).map((message) => textOf(message.content)),
   };

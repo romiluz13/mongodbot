@@ -6,6 +6,7 @@ const { markBriefed } = require("./findingsCore");
 const { payloadOf, notAdmittedWhy } = require("./findingsTell");
 const { DETECTOR: SUGGESTED_INDEX } = require("./suggestedIndexDetector");
 const { isArray } = require("./gateShared");
+const { oneLine } = require("./incidentText");
 
 const CARDS_PER_RUN = 3;
 const RUNS_PER_FINDING = 3;
@@ -104,7 +105,7 @@ async function startFixRun(deps, config, at) {
   if (chosen.length === 0) return null;
   const sessionId = "session-fixes-" + day;
   const payload = Object.assign(payloadOf(config, chosen), { kind: "fix_cards" });
-  const line = "Suggested fix: " + chosen.map((finding) => finding.title).join("; ");
+  const line = oneLine("Suggested fix: " + chosen.map((finding) => finding.title).join("; "));
   const work = { kind: "findings_delta", fixCards: true, status: "pending", userId: WATCH_USER_ID, sessionId, candidateIds: chosen.map((finding) => finding._id), alertLine: line, payload, createdAt: new Date(at) };
   const claim = await collections.work.updateOne({ _id: workId }, { $setOnInsert: work }, { upsert: true });
   if (!claim.upsertedId) return null;
@@ -114,7 +115,7 @@ async function startFixRun(deps, config, at) {
     sessionId,
     day,
     at,
-    message: "Suggested indexes on cluster " + config.clusterName + " with no fix card yet: " + chosen.map((finding) => finding.title).join("; ") + ".",
+    message: oneLine("Suggested indexes on cluster " + config.clusterName + " with no fix card yet: " + chosen.map((finding) => finding.title).join("; ") + "."),
     payload,
     notices: {
       budgetExhausted: () => ({
@@ -142,4 +143,4 @@ async function startFixRun(deps, config, at) {
   return Object.assign({ ids: chosen.map((finding) => finding._id) }, result);
 }
 
-module.exports = { hasFix, fixStateOf, readFixes, startFixRun };
+module.exports = { builds, hasFix, fixStateOf, readFixes, startFixRun };

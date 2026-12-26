@@ -4,13 +4,17 @@ const { normalizeConfig, localDate, isQuiet } = require("./gateCore");
 const { markBriefed } = require("./findingsCore");
 const { tellFindings } = require("./findingsTell");
 const { localStamp } = require("./zoneTime");
-const { arrange, shortTitle, loadRecords, recordIgnored } = require("./learnedPing");
+const { arrange, favour, shortTitle, loadRecords, recordIgnored } = require("./learnedPing");
 const { readBlindSpots, blindSpotLine, readMemoryTrouble, memoryLine, memoryHeadline } = require("./blindSpots");
 const { readLastUpdate, recordUpdateFacts, greenLine, redLine } = require("./maintenanceLine");
 const { readFollowUps, markFollowUpsTold } = require("./followUps");
 const { hasFix, readFixes } = require("./fixCards");
+const { oneLine } = require("./incidentText");
 const { readCheckup } = require("./expertCheckup");
-const { SEVERITY_RANK, sizeText, isArray } = require("./gateShared");
+const { nextStep } = require("./nextStep");
+const { isToldNews } = require("./shapeDigest");
+const { isCriticalFinding, briefLines } = require("./workload");
+const { sizeText, isArray, byUrgency } = require("./gateShared");
 
 const STATE_ID = "brief";
 
@@ -44,10 +48,6 @@ function effectiveState(finding, at) {
 function toldThisEpisode(finding) {
   const told = timeOf(finding.lastToldAt);
   return told !== null && told >= timeOf(finding.firstSeen);
-}
-
-function byUrgency(a, b) {
-  return SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] || timeOf(a.firstSeen) - timeOf(b.firstSeen) || (a._id < b._id ? -1 : 1);
 }
 
 // The unsupported-API scan in lib/layout/packaging.test.js rejects Math, so whole days come from the remainder.
@@ -112,7 +112,7 @@ function itemOfLine(line, make) {
   return Object.assign(make(line.item), { title: line.title, note: line.note });
 }
 
-function buildBrief(findings, resolved, lastBriefAt, at, records, fixStates) {
+function buildBrief(findings, resolved, lastBriefAt, at, records, fixStates, isFavoured) {
   const critical = [];
   const fixes = [];
   const fresh = [];
@@ -130,6 +130,7 @@ function buildBrief(findings, resolved, lastBriefAt, at, records, fixStates) {
     else if (isRepeated(finding)) repeated.push(finding);
     else if (state === "open" || state === "acknowledged") open.push(finding);
   });
+  const shownOrder = (lines) => favour(lines, isFavoured, SECTION_LINES);
   const openItem = (finding) => openItemOf(finding, effectiveState(finding, at), at);
   const criticals = arrange(critical, records).map((line) =>
     itemOfLine(line, (finding) => Object.assign(openItem(finding), { isNew: isNew[finding._id] }))
@@ -140,9 +141,9 @@ function buildBrief(findings, resolved, lastBriefAt, at, records, fixStates) {
     fixes: arrange(fixes, records)
       .map((line) => itemOfLine(line, (finding) => Object.assign(openItem(finding), { isNew: isNew[finding._id], fix: fixStates[finding._id], fixNews: isFixNews(finding, fixStates[finding._id], lastBriefAt) })))
       .sort((a, b) => FIX_ORDER.indexOf(a.fix.kind) - FIX_ORDER.indexOf(b.fix.kind)),
-    new: arrange(fresh, records).map((line) => itemOfLine(line, newItemOf)),
-    open: unshownFirst(arrange(open.filter((finding) => !isOlder(finding, at)), records)).map((line) => itemOfLine(line, openItem)),
-    older: unshownFirst(arrange(open.filter((finding) => isOlder(finding, at)), records)).map((line) => itemOfLine(line, openItem)),
+    new: shownOrder(arrange(fresh, records)).map((line) => itemOfLine(line, newItemOf)),
+    open: shownOrder(unshownFirst(arrange(open.filter((finding) => !isOlder(finding, at)), records))).map((line) => itemOfLine(line, openItem)),
+    older: shownOrder(unshownFirst(arrange(open.filter((finding) => isOlder(finding, at)), records))).map((line) => itemOfLine(line, openItem)),
     repeated,
     resolved: resolved.slice().sort(byUrgency).map(resolvedItemOf),
     snoozedCount,
@@ -172,7 +173,7 @@ const GROUP_NAMES = 3;
 function groupKeyOf(item) {
   const seen = item.evidence;
   if (item.detector !== "slow_query" || !seen || typeof seen.namespace !== "string" || typeof seen.command !== "string") return null;
-  return item.severity + "|" + seen.namespace.slice(0, seen.namespace.indexOf(".")) + "|" + seen.command + "|" + seen.app;
+  return item.severity + "|" + seen.namespace.slice(0, seen.namespace.indexOf(".")) + "|" + seen.command + "|" + seen.app + "|" + (seen.spends || "");
 }
 
 // Those the owner has not been told of come first, so that a group too long to name whole names each in turn.
@@ -190,7 +191,7 @@ function groupText(items) {
   return (
     "Slow query pattern on " + items.length + " collections of " + seen[0].namespace.slice(0, seen[0].namespace.indexOf(".")) + ": " + seen[0].command + ", " +
     seen.reduce((sum, e) => sum + e.count, 0) + " in " + seen[0].windowHours + " h, median " + (low === high ? low : low + " to " + high) + " ms, max " +
-    seen.map((e) => e.maxMs).sort((a, b) => b - a)[0] + " ms (" + (seen[0].app ? "app " + seen[0].app + ", " : "") + "Atlas slow query log, sampled): " + shown
+    seen.map((e) => e.maxMs).sort((a, b) => b - a)[0] + " ms" + (seen[0].spends ? ", " + seen[0].spends : "") + " (" + (seen[0].app ? "app " + seen[0].app + ", " : "") + "Atlas slow query log, sampled): " + shown
   );
 }
 
@@ -238,6 +239,8 @@ function wholePercent(value) {
   return shifted - (shifted % 1) + "%";
 }
 
+// The sweep averages memory and CPU over the period it reads (vitalsDetector.js PERIOD), so neither is the value of this moment.
+const AVERAGED = " (4 h average)";
 const VITALS_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 
 // The sweep's latest vitals, when they are fresh: the brief must not report yesterday's memory as this morning's.
@@ -249,11 +252,11 @@ function recentCheck(stamp, at) {
 function vitalsLine(vitals, at) {
   if (!vitals || !recentCheck(vitals.at, at)) return null;
   const parts = [vitals.tier];
-  if (typeof vitals.memoryPercent === "number") parts.push("memory " + wholePercent(vitals.memoryPercent));
+  if (typeof vitals.memoryPercent === "number") parts.push("memory " + wholePercent(vitals.memoryPercent) + AVERAGED);
   if (typeof vitals.projectedPercent === "number") parts.push("projected " + wholePercent(vitals.projectedPercent) + " at " + vitals.lowerTier);
   if (typeof vitals.connections === "number") parts.push("connections " + vitals.connections + (typeof vitals.maxConnections === "number" ? " of " + vitals.maxConnections : ""));
   if (typeof vitals.diskPercent === "number") parts.push("disk " + wholePercent(vitals.diskPercent));
-  if (typeof vitals.cpuPercent === "number") parts.push("CPU " + wholePercent(vitals.cpuPercent));
+  if (typeof vitals.cpuPercent === "number") parts.push("CPU " + wholePercent(vitals.cpuPercent) + AVERAGED);
   return "Vitals: " + parts.join(", ");
 }
 
@@ -278,19 +281,19 @@ function withNote(text, item) {
 // runner puts before it. The delivery cuts what is longer, and the gate package cannot require the delivery one.
 const MESSAGE_CHARS = 4096 - "MongoDBot:\n".length;
 
-// The brief is one message. The header, what could not be read and a failed update always fit; lines are left out from
-// the vitals first, then the other sections from the bottom, and criticals only when they alone are too long.
-function fitMessage(header, critical, sections, trouble, extras) {
+// The brief is one message, and a name in it adds no line. The greeting, checks that stopped, the first step, what could not be read and a failed
+// update always fit; lines are left out from the vitals first, then the other sections from the bottom, and criticals only when they alone are too long.
+function fitMessage(head, critical, sections, trouble, extras) {
   let criticals = critical.length;
   let others = sections.length;
   let tail = extras.length;
   for (;;) {
-    const lines = [header].concat(critical.slice(0, criticals));
+    const lines = head.concat(critical.slice(0, criticals));
     if (criticals < critical.length) lines.push("Critical: and " + (critical.length - criticals) + " more, left out to fit one message. Ask me for the open critical findings.");
     Array.prototype.push.apply(lines, sections.slice(0, others).map((line) => line.text));
     if (others < sections.length) lines.push(plural(sections.length - others, "more line") + " left out to fit one message. Ask me for the open findings.");
     Array.prototype.push.apply(lines, trouble.concat(extras.slice(0, tail)));
-    const text = lines.join("\n");
+    const text = lines.map(oneLine).join("\n");
     if (text.length <= MESSAGE_CHARS || tail + others + criticals === 0) return { text, criticalShown: criticals, sectionsShown: others };
     if (tail > 0) tail--;
     else if (others > 0) others--;
@@ -307,17 +310,17 @@ const ALERTS_FRESH_MS = 60 * 60 * 1000;
 
 // What the last alert read says about now. Only a recent read that found none open lets the brief say all quiet.
 function alertsNow(state, at, config, blind) {
-  if (!state) return { troubles: ["Atlas alerts have not been checked"], lines: [] };
+  if (!state) return { troubles: ["Atlas alerts have not been checked"], lines: [], types: [] };
   const last = timeOf(state.readAt);
   if (state.unknown || !last || last > at || at - last > ALERTS_FRESH_MS || !isArray(state.open)) {
     const when = last && last <= at ? "last successful check " + localStamp(last, config) : "no reliable check time";
-    return { troubles: blind.some((spot) => spot.source === "Alerts") ? [] : ["Atlas alerts are not current"], lines: ["Atlas alerts: " + when + "."] };
+    return { troubles: blind.some((spot) => spot.source === "Alerts") ? [] : ["Atlas alerts are not current"], lines: ["Atlas alerts: " + when + "."], types: [] };
   }
-  if (state.open.length === 0) return { troubles: [], lines: [] };
+  if (state.open.length === 0) return { troubles: [], lines: [], types: [] };
   const counts = {};
   state.open.forEach((alert) => (counts[alert.type] = (counts[alert.type] || 0) + 1));
   const names = Object.keys(counts).sort().map((type) => (counts[type] > 1 ? type + " (" + counts[type] + ")" : type));
-  return { troubles: [state.open.length === 1 ? "1 Atlas alert is open" : state.open.length + " Atlas alerts are open"], lines: ["Open Atlas alerts: " + names.join(", ")] };
+  return { troubles: [state.open.length === 1 ? "1 Atlas alert is open" : state.open.length + " Atlas alerts are open"], lines: ["Open Atlas alerts: " + names.join(", ")], types: Object.keys(counts) };
 }
 
 // The database checks run every 30 minutes, so two hours without one means they stopped, whatever the last one found.
@@ -393,18 +396,18 @@ function describeBrief(config, parts, lastBriefAt, vitals, blind, at, checks, up
     section("Resolved since yesterday", collapse(parts.resolved, title, outcome, outcome))
   );
   if (parts.snoozedCount > 0) sections.push({ text: "Snoozed: " + parts.snoozedCount, ids: [] });
-  const trouble = alerts.lines.concat(stopped ? [stopped.line] : [], blind.map(blindSpotLine));
+  const trouble = alerts.lines.concat(blind.map(blindSpotLine));
   if (staleVitals) {
     const last = timeOf(vitals.at);
     trouble.push(last && last <= at ? "Vitals: last successful check " + localStamp(last, config) + "." : "Vitals: no reliable check time.");
   }
   if (red) trouble.push(redLine(update, config, localRunner));
   if (memory) trouble.push(memoryLine(memory, config, localRunner));
-  const extras = [update && update.outcome === "green" ? greenLine(update, config, at) : null, staleVitals ? null : vitalsLine(vitals, at), checkedLine(checks, at)].filter(Boolean);
-  const message = fitMessage(header, critical, sections, trouble, extras);
+  const extras = [update && update.outcome === "green" ? greenLine(update, config, at) : null, staleVitals ? null : vitalsLine(vitals, at), checkedLine(checks, at)].filter(Boolean).concat(parts.workload);
+  const message = fitMessage([header, stopped && stopped.line, parts.step].filter(Boolean), critical, sections, trouble, extras);
   // Only what the message holds was told: not what a section's cap or the message's length left out.
   const shownIds = sections.slice(0, message.sectionsShown).reduce((ids, line) => ids.concat(line.ids), parts.critical.slice(0, message.criticalShown).map((item) => item.id));
-  return { text: message.text, shownIds };
+  return { text: message.text, shownIds, cut: message.criticalShown < parts.critical.length || message.sectionsShown < sections.length };
 }
 
 // Findings held in quiet hours are told in full before the brief is built; the brief then lists them as still open.
@@ -443,6 +446,23 @@ async function recordBriefConfigError(collections, at, message) {
   return tick;
 }
 
+const SWEPT = ["vitals", "hosts", "backups"];
+// The daily review's forecast, with half a day for one that runs late.
+const FORECAST_FRESH_MS = 1.5 * DAY_MS;
+
+// Whether the last check saw the finding again. One that only stays open, because its reading was missing or its source was not read, says nothing of now.
+function isCurrent(finding, seen, at) {
+  const last = timeOf(finding.lastSeen);
+  if (SWEPT.indexOf(finding.detector) !== -1) return seen.swept !== null && last >= seen.swept;
+  if (finding.detector === "disk_forecast") return !seen.forecastBlind && at - last <= FORECAST_FRESH_MS && (seen.forecast === null || last >= seen.forecast);
+  return true;
+}
+
+function stepOf(alerts, findings, fixStates, seen, at) {
+  const current = findings.map((finding) => Object.assign({}, finding, { state: effectiveState(finding, at) }));
+  return nextStep({ alerts, open: current.filter((finding) => finding.state === "open" && isCurrent(finding, seen, at)), suggestions: current.filter(hasFix), fixStates, at });
+}
+
 async function runOnce(deps) {
   const { collections } = deps;
   let config;
@@ -470,14 +490,15 @@ async function runOnce(deps) {
   }
   const state = await collections.gateState.findOne({ _id: STATE_ID });
   const lastBriefAt = state && state.lastBriefAt ? timeOf(state.lastBriefAt) : null;
-  const all = await collections.findings.find({ state: { $ne: "resolved" } }).toArray();
+  const all = (await collections.findings.find({ state: { $ne: "resolved" } }).toArray()).filter((finding) => !isToldNews(finding));
   const resolvedFilter = lastBriefAt === null ? { state: "resolved" } : { state: "resolved", resolvedAt: { $gt: new Date(lastBriefAt) } };
-  const resolved = await collections.findings.find(resolvedFilter).toArray();
+  const resolved = (await collections.findings.find(resolvedFilter).toArray()).filter((finding) => !(finding.resolution && finding.resolution.quiet));
   // Ignored is judged here, once a day, before the order is learned from the record.
   await recordIgnored(deps, all, at);
   const records = await loadRecords(collections);
   const { states: fixStates } = await readFixes(collections, all, at);
-  const parts = Object.assign(buildBrief(all, resolved, lastBriefAt, at, records, fixStates), { followUps: await readFollowUps(collections), checkup: await readCheckup(collections, lastBriefAt === null ? at - DAY_MS : lastBriefAt) });
+  const listsBy = (isFavoured) => buildBrief(all, resolved, lastBriefAt, at, records, fixStates, isFavoured);
+  const parts = Object.assign(listsBy(isCriticalFinding(config)), { followUps: await readFollowUps(collections), checkup: await readCheckup(collections, lastBriefAt === null ? at - DAY_MS : lastBriefAt) });
   // The write comes first: a brief that never reached the outbox tells nothing and moves no clock.
   const vitals = await collections.gateState.findOne({ _id: "vitals" });
   const blind = await readBlindSpots(collections);
@@ -487,6 +508,7 @@ async function runOnce(deps) {
   const memory = await readMemoryTrouble(collections, at);
   const alertState = await collections.gateState.findOne({ _id: "alerts" });
   const alerts = alertsNow(alertState, at, config, blind);
+  parts.workload = briefLines(config, all.filter((finding) => effectiveState(finding, at) !== "snoozed"), at);
   const cleared = alertState && alertState.overnightCleared;
   const clearedAt = cleared && timeOf(cleared.at);
   if (clearedAt && clearedAt > lastBriefAt && clearedAt > at - DAY_MS && clearedAt <= at) {
@@ -494,7 +516,15 @@ async function runOnce(deps) {
     alerts.troubles.push("there was overnight activity");
     alerts.lines.push("Overnight: " + line + ". No diagnosis ran.");
   }
-  const brief = describeBrief(config, parts, lastBriefAt, vitals, blind, at, checks, update, memory, deps.localRunner, deps.daily ? deps.daily.late : null, alerts, checksStopped(await collections.gateState.findOne({ _id: "sweep" }), config, at));
+  const sweep = await collections.gateState.findOne({ _id: "sweep" });
+  const stopped = checksStopped(sweep, config, at);
+  const forecast = await collections.gateState.findOne({ _id: "facts:disk_forecast" });
+  const seen = { swept: stopped ? null : timeOf(sweep.ranAt), forecast: forecast && timeOf(forecast.at), forecastBlind: blind.some((spot) => spot.source === "Disk forecast") };
+  parts.step = stepOf(alerts.types, all, fixStates, seen, at);
+  const describe = (lists) => describeBrief(config, lists, lastBriefAt, vitals, blind, at, checks, update, memory, deps.localRunner, deps.daily ? deps.daily.late : null, alerts, stopped);
+  const ordered = describe(parts);
+  // A message too long for every line would leave out others than without the owner's workload, so then it orders nothing.
+  const brief = ordered.cut && config.workload ? describe(Object.assign({}, parts, listsBy(() => false))) : ordered;
   const listed = {};
   brief.shownIds.forEach((id) => {
     listed[id] = true;

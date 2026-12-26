@@ -56,6 +56,30 @@ _Avoid_: position in a list, id
 The owner's whole chat message "Forget: N" (in Hebrew "שכח: N"), N one or more preference numbers, ranges written upwards in digits, or number words from one to twenty. With the ending "(instead of N)" on a message that saves, it is the only way a saved preference is removed, and every named one goes or none does.
 _Avoid_: forget request
 
+**Query digest**:
+What the daily review keeps of one day's application query shapes, for eight days: hash, collection, command, recorded runs, documents and working time per run, and when each was first seen. It never holds the query.
+_Avoid_: evidence digest, query history
+
+**New query**:
+A query shape with at least 30 recorded runs that none of the kept query digests holds, apart from days it had only begun on. It is news, told once, and never a cause.
+_Avoid_: unknown query, first query
+
+**Heavier query**:
+A query shape that examines, or works, at least three times as much per run as its median on the earlier days that can be compared. It stays open until it is back under three times the numbers from before it was found.
+_Avoid_: slow query (that is one the slow query log holds), regression
+
+**Workload description**:
+What the owner wrote in `gateConfig.workload`: critical collections, batch windows and latency targets. It adds context and orders equals, and changes no severity.
+_Avoid_: card (a write that waits for the owner), profile
+
+**Episode**:
+One time that the same alert (type, metric and node) or the same finding was open, from its opening to its close. Alerts of one kind that overlap are one episode.
+_Avoid_: incident (that is what a run is told about all of them), occurrence
+
+**Incident memory**:
+The record in `incidents` of each alert's or finding's last 20 episodes and of what the last run on it inferred. A later run is told the dates and counts as `payload.incident.history`, and what a run inferred as `payload.incident.said`, a guess to test.
+_Avoid_: long-term memory (that is the platform's, and only your own chat reads it)
+
 **Sentinel**:
 A second model that checks each proposed change before you see it. It sees only the proposal and the tool's catalogue entry, never your chat.
 _Avoid_: reviewer, guard (the runner applies its own rules as well, and the decision is yours at Approve)

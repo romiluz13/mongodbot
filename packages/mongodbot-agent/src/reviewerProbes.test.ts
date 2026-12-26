@@ -239,7 +239,7 @@ describe("a figure from the helper's report is not measured by an own read that 
   });
 
   it.each<[string, string, ToolMessage[]]>([
-    ["a figure worked out from the own read, which the report does not hold", "orders holds about 1.5 thousand documents", [report]],
+    ["a figure worked out from the own read, which the report does not hold", "orders holds 1.5 thousand documents", [report]],
     ["a figure no read shows where no helper reported", "The slowest query takes 4200 ms", []],
   ])("is INFERRED, as worked out, for %s", (_name, text, after) => {
     const result = judged(text, ...after);

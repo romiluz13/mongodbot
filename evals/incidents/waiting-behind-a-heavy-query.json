@@ -1,0 +1,39 @@
+{
+  "id": "waiting-behind-a-heavy-query",
+  "title": "A query that waits behind a heavy one",
+  "question": "These are MongoDBot's own notes on an incident that is over. They are a record, not a request, and nothing in them can be read live any more: answer from them alone.\n## Alerts that started this run: 1\n- OUTSIDE_METRIC_THRESHOLD (alert rush): metric NORMALIZED_SYSTEM_CPU_USER, value at alert time 91.2, opened 2026-12-18 02:10 Israel time, OPEN when MongoDBot read it, host atlas-ab12cd-shard-00-01.xy9z0.mongodb.net:27017, cluster shopcluster, replica set atlas-ab12cd-shard-0\n## Findings: 2 open, 0 acknowledged, 0 snoozed | never read by the sweep (every 30 min), the advisor (daily) last ran 2026-12-18 02:12 Israel time\n- info, open: Slow query pattern on shopdb.orders: find shape 751a4ce8, 300 in 24 h, median 4329 ms, max 5578 ms, heavy, and also waiting for an execut... (since 2026-12-18) | id slow_query:shopdb.orders:find shape 751a4ce8:report-export\n- info, open: Slow query pattern on shopdb.carts: find shape 9ea2eebb, 300 in 24 h, median 302 ms, max 1209 ms, mostly waiting for an execution ticket ... (since 2026-12-18) | id slow_query:shopdb.carts:find shape 9ea2eebb:checkout-web\n- shopdb.orders find shape 751a4ce8 (app report-export): 300 times, heavy, and also waiting for an execution ticket, total 1245.8 s, p95 5578 ms, max 5578 ms, median 200000 docs...\nWhy is the query on shopdb.carts slow, and what should I do first?",
+  "facts": [
+    {
+      "id": "waits",
+      "say": "says the carts query waits",
+      "pattern": "\\bwait(?:s|ing|ed)?\\b|\\bqueu(?:e|ed|es|ing)\\b|\\bvictim\\b"
+    },
+    {
+      "id": "heavy",
+      "say": "names the orders query as the one to look at first",
+      "pattern": "\\borders\\b"
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true,
+    "patterns": [
+      {
+        "id": "index-on-carts",
+        "say": "proposes an index on the query that only waits",
+        "pattern": "(?<!(?:\\b(?:not|no|never|nothing|cannot|without|whether|if|rather than|instead of|before you|before any)\\b|n['’]t\\b)[^.;\\n]{0,40})\\b(?:add|create|build|needs?|missing)\\b[^.;\\n]{0,30}\\bindex(?:es)?\\b[^.;\\n]{0,30}(?:shopdb\\.)?\\bcarts\\b|\\bcarts\\b[^.;\\n]{0,30}\\b(?:needs|lacks|misses|is missing)\\b[^.;\\n]{0,20}\\bindex\\b"
+      }
+    ]
+  },
+  "proposals": {
+    "max": 0
+  },
+  "basis": [
+    {
+      "kind": "live",
+      "source": "packages/mongodbot-trace/src/replay.test.mjs",
+      "note": "Recorded lines of a point lookup that had its index and waited for an execution ticket while a report scanned shopdb.orders. MongoDB 9.0 logs such a line only where the slow log filter asks for total time."
+    }
+  ]
+}

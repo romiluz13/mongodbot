@@ -221,6 +221,12 @@ describe("the mongodb-mcp-tools skill", () => {
     ...answered("mongodb__aggregate", "m", { database, collection, pipeline: [{ $collStats: { count: {} } }], responseBytesLimit: 65536 }, { documents: [{ ns: `${database}.${collection}`, count: 3 }], count: 1, appliedLimits: [] }),
   ];
 
+  // mongodb-mcp-server's collection-schema answers `source`: "sample", "validator" or "merged".
+  it("calls a collection schema sampled unless it is the collection's whole validator", () => {
+    const risks = entryOf(skillText, "collection-schema").match(/^- Risks: (.*)$/m)?.[1];
+    expect(risks).toBe("Infers the schema from a sample, so rare shapes may be missing: say it is sampled, unless the answer's `source` says validator. With merged, some fields still come from the sample.");
+  });
+
   it("says in the count entry what the policy asks before it counts every document", () => {
     const risks = entryOf(skillText, "count").match(/^- Risks: (.*)$/m)?.[1] ?? "";
     for (const words of ["every document", "mongodb__collection_indexes", '[{"$collStats":{"count":{}}}]', "100,000 documents", "metadata count"]) expect(risks, words).toContain(words);

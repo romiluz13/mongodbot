@@ -23,6 +23,7 @@ import { describe, expect, it } from "vitest";
 import { registerDocsAndWebTools } from "./docsAndWeb.js";
 import { registerFactSheetTool } from "./factSheet.js";
 import { registerFindingsTools } from "./findingsTools.js";
+import { registerIncidentFileTool } from "./incidentFile.js";
 import { registerMemoryTools } from "./memoryTools.js";
 import { registerPingRecordTools } from "./pingRecordTools.js";
 import { registerPreferenceTool } from "./preferenceTools.js";
@@ -45,6 +46,7 @@ describe("onUnknownOutcome on every local tool", () => {
   const { app, outcomes } = recordingApp();
   registerFindingsTools(app);
   registerFactSheetTool(app);
+  registerIncidentFileTool(app, { currentPayload: () => undefined });
   registerPingRecordTools(app);
   registerMemoryTools(app as never);
   registerPreferenceTool(app as never);
@@ -63,6 +65,7 @@ describe("onUnknownOutcome on every local tool", () => {
     for (const name of [
       "deployment_facts",
       "what_changed",
+      "incident_file",
       "list_findings",
       "acknowledge_finding",
       "snooze_finding",
@@ -81,7 +84,7 @@ describe("onUnknownOutcome on every local tool", () => {
   });
 
   it("leaves no local tool on the platform default", () => {
-    expect(outcomes.size).toBe(16);
+    expect(outcomes.size).toBe(17);
     for (const [name, outcome] of outcomes) expect(["rerun", "fail"], name).toContain(outcome);
   });
 });

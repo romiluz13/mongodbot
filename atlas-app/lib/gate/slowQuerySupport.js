@@ -3,6 +3,8 @@
 const { clone } = require("./testSupport");
 const { processesBody, SECONDARY_A, PRIMARY, SECONDARY_B } = require("./vitalsSupport");
 const fixture = require("./fixtures/slowQueryLogs.json");
+const real = require("./fixtures/slowQueryWaits.json");
+const sharded = require("./fixtures/shardedSlowQueries.json");
 
 // fixtures/slowQueryLogs.json is a sample 24 h slow query log of shopcluster (3 mongod processes, 1699 lines) with no query values.
 // A row keeps the process index, log time, namespace, app name index, command name, pipeline stage names, durationMillis, docsExamined, nreturned and planSummary.
@@ -46,6 +48,21 @@ function lineOf(row, serial, extraCommand) {
   };
 }
 
+// count copies of one line a real 9.0.9 wrote, a second apart from 05:00 on, with the attributes a test replaces. A server repeats no operation id, so each copy has its own.
+const realRows = (name, count, changes) => rowsFrom(real.lines[name], name, count, changes);
+
+// The same for one query of a real sharded cluster, as its router, shardA or shardB logged it.
+const shardedRows = (query, node, count, changes) => rowsFrom(sharded.queries[query][node], query + node, count, changes);
+
+function rowsFrom(recorded, name, count, changes) {
+  return Array.from({ length: count }, (_, i) => {
+    const line = clone(recorded);
+    line.t.$date = new Date(Date.parse("2026-11-29T05:00:00Z") + i * 1000).toISOString();
+    Object.assign(line.attr, changes || {}, { opid: name + i });
+    return { process: 1, t: line.t.$date, entry: { line: JSON.stringify(line), namespace: line.attr.ns } };
+  });
+}
+
 function fixtureRows() {
   return fixture.rows.map(rowOf);
 }
@@ -56,7 +73,7 @@ function fixtureRows() {
 function slowLogReader(env) {
   const calls = [];
   const rows = env.rows || fixtureRows();
-  const lines = rows.map((row, i) => ({ process: PROCESS_IDS[row.process], at: Date.parse(row.t), entry: lineOf(row, i + 1, row.extraCommand) }));
+  const lines = rows.map((row, i) => ({ process: PROCESS_IDS[row.process], at: Date.parse(row.t), entry: row.entry || lineOf(row, i + 1, row.extraCommand) }));
   return {
     calls,
     async listGroupProcesses(params) {
@@ -76,4 +93,4 @@ function slowLogReader(env) {
   };
 }
 
-module.exports = { AT, PROCESS_IDS, fixtureRows, lineOf, slowLogReader };
+module.exports = { AT, PROCESS_IDS, fixtureRows, lineOf, realRows, shardedRows, slowLogReader };

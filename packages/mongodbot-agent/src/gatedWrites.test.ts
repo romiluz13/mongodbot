@@ -207,6 +207,13 @@ describe("no argument of the nine reaches another project, cluster or paid optio
     expect(reasonFor("atlas-streams-build", args)).toMatch(reason);
   });
 
+  // mongodb-mcp-server up to 3.5.0 granted readWriteAnyDatabase to a new connection with no role; 3.6.0 answers that the role is missing.
+  it("refuses a connection with no role without saying that every release of the tool grants one", () => {
+    expect(reasonFor("atlas-streams-build", { ...connection, connectionConfig: {} })).toBe(
+      'atlas-streams-build: dbRoleToExecute must be stated as {"role": readAnyDatabase or readWriteAnyDatabase, "type": "BUILT_IN"}: left out, some releases of the tool grant readWriteAnyDatabase',
+    );
+  });
+
   it.each<[string, Record<string, unknown>, RegExp]>([
     ["accepting a peering", { action: "accept-peering", workspaceName: "ws1", peeringId: "p" }, /peering/],
     ["rejecting a peering", { action: "reject-peering", workspaceName: "ws1", peeringId: "p" }, /peering/],

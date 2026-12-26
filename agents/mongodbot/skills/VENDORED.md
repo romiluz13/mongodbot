@@ -32,7 +32,7 @@ Where a copied skill sends the agent to a tool or a shell MongoDBot does not hol
 |---|---|
 | mongodb-query-optimizer/SKILL.md | the project and cluster come from the agent's configured scope (a tool table row and two steps) |
 | mongodb-schema-design/references/source-query-stats.md | query statistics come from Atlas Query Shape Insights; `$queryStats` runs only through `mongodb__aggregate_db`, with shaping stages, and is not yet proven on the watched cluster |
-| mongodb-atlas-stream-processing/SKILL.md | the same for the project ID, and that stream processing is only read: the approval gate runs no stream change |
+| mongodb-atlas-stream-processing/SKILL.md | the same for the project ID, that stream processing is only read (the approval gate runs no stream change), and that a cluster connection's role must be stated |
 | mongodb/SKILL.md | narrower description; the agent runs, installs, inspects and creates nothing: other skills are read, not installed, and every command is the owner's |
 | mongodb/references/ephemeral-clusters.md | creating a cluster is the owner's act: the agent explains it and gives the command |
 | mongodb-mcp-setup/SKILL.md | advice about the owner's own client: the agent asks instead of detecting, and every command is the owner's; the example connection strings name `<username>`, `<password>` and `<cluster>` as placeholders, which the release scan does not take for a credential |
@@ -53,11 +53,12 @@ The tool names, descriptions, argument names and annotations in `../mcp-tools.ca
 
 ## mongodb-diagnose (reference copy, not a skill the agent loads)
 
-`../reference/mongodb-diagnose/` is the source `watch-mode` adapts. It is kept outside this folder because the agent loads every skill folder here, and that skill is written for a coding agent with a shell.
+`../reference/mongodb-diagnose/` is the source `watch-mode` adapts. It is kept outside this folder because the agent loads every skill folder here, and that skill drives tools of its own plugin, which MongoDBot does not have.
 
-- Repo: https://github.com/romiluz13/mongodb-diagnose, path `plugins/mongodb-diagnose/skills/mongodb-diagnose`, plus the repo root's `LICENSE`
-- Pinned commit: 834bcbd78edd0c63fcac2e5bbb8405995facad90 (2026-11-21, version 1.1.0)
+- Repo: https://github.com/romiluz13/mongodb-diagnose, path `plugins/mongodb-diagnose/skills/mongodb-diagnose`, plus the repo root's `LICENSE` and `docs/design.md`, and six files of `plugins/mongodb-diagnose/gateway`
+- Pinned commit: ca545e5e3445fa31481e1b13866ef854be456080 (2026-12-26, version 2.0.0-beta.1)
 - Licence: MIT, kept beside it as `LICENSE`. Nothing was modified.
-- Reviewed against 44e1a54: version 1.1.0 lets a writable connection continue the run, adds a setup-problem table, and lets the human have one ticket's change applied after the report. `watch-mode` takes none of it: its connection is read-only, it has no preflight, and a change goes through `propose_write`, the second check and the owner's approval.
+- Why the gateway files are here: in 2.0 the skill is short and the judgement is in code. `survey.py` (waiting, working and harmless scans), `slowlog.py`, `explain.py`, `referee.py` (index advice), `score.py` (whether a fix worked) and `shapes.py`, which the first and fourth use, are what `watch-mode` takes its rules from. They are text to compare with: MongoDBot runs no Python. The other gateway files (its server, its connection, its case folder and report) hold no rule used here, so they are left out, and these six do not run without them.
+- What `watch-mode` leaves out: Diagnose's tools, its case folder and report, and running a query after asking a person. `watch-mode` reads through MongoDBot's own tools, answers with the result contract, and a change goes through `propose_write`, the second check and the owner's approval.
 
-`src/agent_mongodbot/vendoredDiagnose.test.ts` compares every file with `src/agent_mongodbot/fixtures/mongodb-diagnose-834bcbd.git-blobs`.
+`src/agent_mongodbot/vendoredDiagnose.test.ts` compares every file with `src/agent_mongodbot/fixtures/mongodb-diagnose-ca545e5.git-blobs`.

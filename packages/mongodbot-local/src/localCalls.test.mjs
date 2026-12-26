@@ -285,6 +285,14 @@ test("log lines come back without query literals, other attributes or credential
   assert.match(result, /3 of 4 lines/);
 });
 
+test("a log line says how long a query waited and on what, in numbers only", async () => {
+  const waited = { workingMillis: 3, writeConflicts: 2, appName: "bakery-api", waitForWriteConcernDurationMillis: 7, remoteOpWaitMillis: 9, queues: { execution: { totalTimeQueuedMicros: 117000 } }, locks: { Collection: { timeAcquiringMicros: { w: 4000 } } }, flowControl: { timeAcquiringMicros: 5 } };
+  const ctx = await connected({ logs: [logLine(1, { ...waited, locks: { Collection: { ...waited.locks.Collection, note: "dana@example.com" } } })] });
+  const { result } = await ctx.ask("mongodb-logs", { connectionId: "c-1" });
+  for (const [name, value] of Object.entries(waited)) assert.ok(result.includes(JSON.stringify({ [name]: value }).slice(1, -1)), name);
+  assert.doesNotMatch(result, /dana/);
+});
+
 test("the newest lines are kept, within the line and size limits", async () => {
   const logs = Array.from({ length: 900 }, (_, i) => logLine(i, { planSummary: "x".repeat(150) }));
   const ctx = await connected({ logs });

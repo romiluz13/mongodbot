@@ -1,0 +1,503 @@
+{
+ "note": "Slow query lines a real MongoDB 9.0.9 wrote on 2026-12-26 for an invented shop, captured with getLog. Database renamed; session, cluster time, client address and connection number removed. lockWait and scanInLockQueue waited behind a collMod that waited for an open transaction; scanInTicketQueue is one of 140 copies of one scan started together; writeConflicts retried an update against an open transaction.",
+ "lines": {
+  "lockWait": {
+   "t": {
+    "$date": "2026-12-26T19:39:00.694+00:00"
+   },
+   "s": "I",
+   "c": "WRITE",
+   "id": 51803,
+   "ctx": "conn1",
+   "msg": "Slow query",
+   "attr": {
+    "type": "update",
+    "isFromUserConnection": true,
+    "isFromPriorityPortConnection": false,
+    "ns": "shopdb.carts",
+    "collectionType": "normal",
+    "appName": "checkout",
+    "queryShapeHash": "BEB3F1EDBD19D9D92A9396BF7AAC2D0916FE7D089AF1CFE9202F03711EE42DE0",
+    "command": {
+     "q": {
+      "_id": 2,
+      "$where": "sleep(130); return true"
+     },
+     "u": {
+      "$inc": {
+       "n": 1
+      }
+     },
+     "multi": false,
+     "upsert": false
+    },
+    "opid": 421889,
+    "planSummary": "IXSCAN { _id: 1 }",
+    "planningTimeMicros": 1594304,
+    "totalOplogSlotDurationMicros": 62,
+    "keysExamined": 1,
+    "docsExamined": 1,
+    "nMatched": 1,
+    "nModified": 1,
+    "nUpserted": 0,
+    "keysInserted": 0,
+    "keysDeleted": 0,
+    "numYields": 0,
+    "planCacheShapeHash": "18D7A473",
+    "queryHash": "18D7A473",
+    "planCacheKey": "67B7B71F",
+    "planRanker": "none",
+    "locks": {
+     "Global": {
+      "acquireCount": {
+       "r": 6,
+       "w": 2
+      }
+     },
+     "Database": {
+      "acquireCount": {
+       "r": 3,
+       "w": 2
+      }
+     },
+     "Collection": {
+      "acquireCount": {
+       "r": 3,
+       "w": 2
+      },
+      "acquireWaitCount": {
+       "w": 1
+      },
+      "timeAcquiringMicros": {
+       "w": 1521871
+      }
+     }
+    },
+    "flowControl": {
+     "acquireCount": 1
+    },
+    "storage": {
+     "timeWaitingMicros": {
+      "storageEngineMicros": 16
+     }
+    },
+    "cpuNanos": 55447585,
+    "queues": {
+     "ingress": {
+      "admissions": 5,
+      "totalTimeQueuedMicros": 0
+     },
+     "ingress_request": {},
+     "execution": {
+      "admissions": 4,
+      "totalTimeQueuedMicros": 0
+     },
+     "writeThrottle": {}
+    },
+    "workingMillis": 347,
+    "durationMillis": 1868
+   }
+  },
+  "writeConflicts": {
+   "t": {
+    "$date": "2026-12-26T19:39:01.606+00:00"
+   },
+   "s": "I",
+   "c": "WRITE",
+   "id": 51803,
+   "ctx": "conn1",
+   "msg": "Slow query",
+   "attr": {
+    "type": "update",
+    "isFromUserConnection": true,
+    "isFromPriorityPortConnection": false,
+    "ns": "shopdb.carts",
+    "collectionType": "normal",
+    "appName": "checkout",
+    "command": {
+     "q": {
+      "_id": 1
+     },
+     "u": {
+      "$inc": {
+       "n": 5
+      }
+     },
+     "multi": false,
+     "upsert": false
+    },
+    "opid": 421891,
+    "planSummary": "EXPRESS_IXSCAN { _id: 1 },EXPRESS_UPDATE",
+    "planningTimeMicros": 15,
+    "totalOplogSlotDurationMicros": 40,
+    "keysExamined": 115,
+    "docsExamined": 115,
+    "nMatched": 1,
+    "nModified": 1,
+    "nUpserted": 0,
+    "keysInserted": 0,
+    "keysDeleted": 0,
+    "writeConflicts": 114,
+    "numYields": 114,
+    "planRanker": "none",
+    "locks": {
+     "Global": {
+      "acquireCount": {
+       "w": 116
+      }
+     },
+     "Database": {
+      "acquireCount": {
+       "w": 116
+      }
+     },
+     "Collection": {
+      "acquireCount": {
+       "w": 116
+      }
+     }
+    },
+    "flowControl": {
+     "acquireCount": 115
+    },
+    "storage": {
+     "timeWaitingMicros": {
+      "storageEngineMicros": 175
+     }
+    },
+    "cpuNanos": 11818681,
+    "queues": {
+     "ingress": {
+      "admissions": 1,
+      "totalTimeQueuedMicros": 0
+     },
+     "ingress_request": {},
+     "execution": {
+      "admissions": 116,
+      "totalTimeQueuedMicros": 0
+     },
+     "writeThrottle": {}
+    },
+    "workingMillis": 908,
+    "durationMillis": 908
+   }
+  },
+  "mcpServerScan": {
+   "t": {
+    "$date": "2026-12-26T19:39:01.713+00:00"
+   },
+   "s": "I",
+   "c": "COMMAND",
+   "id": 51803,
+   "ctx": "conn1",
+   "msg": "Slow query",
+   "attr": {
+    "type": "command",
+    "isFromUserConnection": true,
+    "isFromPriorityPortConnection": false,
+    "ns": "shopdb.orders",
+    "collectionType": "normal",
+    "appName": "MongoDB MCP Server 3.6.0--host--abc",
+    "queryShapeHash": "D4FEB9CF0091F80B8D0C0BF7286BD3A3F82AB770CA186739D4C6067FF4D4A9A7",
+    "command": {
+     "find": "orders",
+     "filter": {
+      "pad": {
+       "$regex": "y+q"
+      }
+     },
+     "$db": "shopdb"
+    },
+    "opid": 424961,
+    "planSummary": "COLLSCAN",
+    "planningTimeMicros": 115,
+    "keysExamined": 0,
+    "docsExamined": 200000,
+    "nBatches": 1,
+    "cursorExhausted": true,
+    "numYields": 5,
+    "nreturned": 0,
+    "planCacheShapeHash": "7518F44B",
+    "queryHash": "7518F44B",
+    "planCacheKey": "B8CD4813",
+    "queryFramework": "classic",
+    "planRanker": "none",
+    "reslen": 231,
+    "locks": {
+     "Global": {
+      "acquireCount": {
+       "r": 6
+      }
+     }
+    },
+    "storage": {
+     "timeWaitingMicros": {
+      "storageEngineMicros": 31
+     }
+    },
+    "cpuNanos": 102280083,
+    "protocol": "op_msg",
+    "numInterruptChecks": 13,
+    "priorityLowered": false,
+    "wasMarkedNonDeprioritizable": false,
+    "queues": {
+     "ingress": {
+      "admissions": 1,
+      "totalTimeQueuedMicros": 0
+     },
+     "ingress_request": {},
+     "execution": {
+      "admissions": 7,
+      "totalTimeQueuedMicros": 0
+     },
+     "writeThrottle": {}
+    },
+    "workingMillis": 102,
+    "durationMillis": 102
+   }
+  },
+  "scan": {
+   "t": {
+    "$date": "2026-12-26T19:39:24.506+00:00"
+   },
+   "s": "I",
+   "c": "COMMAND",
+   "id": 51803,
+   "ctx": "conn1",
+   "msg": "Slow query",
+   "attr": {
+    "type": "command",
+    "isFromUserConnection": true,
+    "isFromPriorityPortConnection": false,
+    "ns": "shopdb.orders",
+    "collectionType": "normal",
+    "appName": "checkout",
+    "queryShapeHash": "EC1EB7F6234C662DF87F80A984773DA6A2824DFAABBE794B2E1D4C3D414A905A",
+    "command": {
+     "find": "orders",
+     "filter": {
+      "status": "open",
+      "customerId": {
+       "$regex": "zz$"
+      }
+     },
+     "$db": "shopdb"
+    },
+    "opid": 446466,
+    "planSummary": "COLLSCAN",
+    "planningTimeMicros": 222,
+    "keysExamined": 0,
+    "docsExamined": 200001,
+    "nBatches": 1,
+    "cursorExhausted": true,
+    "numYields": 8,
+    "nreturned": 0,
+    "planCacheShapeHash": "0B87001D",
+    "queryHash": "0B87001D",
+    "planCacheKey": "367E9924",
+    "queryFramework": "classic",
+    "planRanker": "none",
+    "reslen": 231,
+    "locks": {
+     "Global": {
+      "acquireCount": {
+       "r": 9
+      }
+     }
+    },
+    "storage": {
+     "timeWaitingMicros": {
+      "storageEngineMicros": 24
+     }
+    },
+    "cpuNanos": 104923007,
+    "protocol": "op_msg",
+    "numInterruptChecks": 19,
+    "priorityLowered": false,
+    "wasMarkedNonDeprioritizable": false,
+    "queues": {
+     "ingress": {
+      "admissions": 1,
+      "totalTimeQueuedMicros": 0
+     },
+     "ingress_request": {},
+     "execution": {
+      "admissions": 10,
+      "totalTimeQueuedMicros": 0
+     },
+     "writeThrottle": {}
+    },
+    "workingMillis": 114,
+    "durationMillis": 114
+   }
+  },
+  "scanInLockQueue": {
+   "t": {
+    "$date": "2026-12-26T19:39:24.381+00:00"
+   },
+   "s": "I",
+   "c": "WRITE",
+   "id": 51803,
+   "ctx": "conn1",
+   "msg": "Slow query",
+   "attr": {
+    "type": "update",
+    "isFromUserConnection": true,
+    "isFromPriorityPortConnection": false,
+    "ns": "shopdb.orders",
+    "collectionType": "normal",
+    "appName": "checkout",
+    "queryShapeHash": "7486C14E8525165AD2110B33ECCA1C707ADE827F592F7390F7FCB0861346D47B",
+    "command": {
+     "q": {
+      "customerId": "c7",
+      "status": {
+       "$regex": "^o.*n$"
+      }
+     },
+     "u": {
+      "$inc": {
+       "n": 1
+      }
+     },
+     "multi": true,
+     "upsert": false
+    },
+    "opid": 445441,
+    "planSummary": "COLLSCAN",
+    "planningTimeMicros": 1202593,
+    "keysExamined": 0,
+    "docsExamined": 200001,
+    "nMatched": 0,
+    "nModified": 0,
+    "nUpserted": 0,
+    "numYields": 5,
+    "planCacheShapeHash": "EB90E42F",
+    "queryHash": "EB90E42F",
+    "planCacheKey": "55D8F2EC",
+    "planRanker": "none",
+    "locks": {
+     "Global": {
+      "acquireCount": {
+       "w": 6
+      }
+     },
+     "Database": {
+      "acquireCount": {
+       "w": 6
+      }
+     },
+     "Collection": {
+      "acquireCount": {
+       "w": 6
+      },
+      "acquireWaitCount": {
+       "w": 1
+      },
+      "timeAcquiringMicros": {
+       "w": 1202426
+      }
+     }
+    },
+    "flowControl": {
+     "acquireCount": 6
+    },
+    "storage": {
+     "timeWaitingMicros": {
+      "storageEngineMicros": 21
+     }
+    },
+    "cpuNanos": 90980298,
+    "queues": {
+     "ingress": {
+      "admissions": 1,
+      "totalTimeQueuedMicros": 0
+     },
+     "ingress_request": {},
+     "execution": {
+      "admissions": 7,
+      "totalTimeQueuedMicros": 0
+     },
+     "writeThrottle": {}
+    },
+    "workingMillis": 103,
+    "durationMillis": 1305
+   }
+  },
+  "scanInTicketQueue": {
+   "t": {
+    "$date": "2026-12-26T19:39:25.712+00:00"
+   },
+   "s": "I",
+   "c": "COMMAND",
+   "id": 51803,
+   "ctx": "conn1",
+   "msg": "Slow query",
+   "attr": {
+    "type": "command",
+    "isFromUserConnection": true,
+    "isFromPriorityPortConnection": false,
+    "ns": "shopdb.orders",
+    "collectionType": "normal",
+    "appName": "checkout",
+    "queryShapeHash": "EC1EB7F6234C662DF87F80A984773DA6A2824DFAABBE794B2E1D4C3D414A905A",
+    "command": {
+     "find": "orders",
+     "filter": {
+      "status": "open",
+      "customerId": {
+       "$regex": "zz$"
+      }
+     },
+     "$db": "shopdb"
+    },
+    "opid": 470017,
+    "planSummary": "COLLSCAN",
+    "planningTimeMicros": 37990,
+    "keysExamined": 0,
+    "docsExamined": 200001,
+    "nBatches": 1,
+    "cursorExhausted": true,
+    "numYields": 8,
+    "nreturned": 0,
+    "planCacheShapeHash": "0B87001D",
+    "queryHash": "0B87001D",
+    "planCacheKey": "367E9924",
+    "queryFramework": "classic",
+    "planRanker": "none",
+    "reslen": 231,
+    "locks": {
+     "Global": {
+      "acquireCount": {
+       "r": 9
+      }
+     }
+    },
+    "storage": {
+     "timeWaitingMicros": {
+      "storageEngineMicros": 31
+     }
+    },
+    "cpuNanos": 106125470,
+    "protocol": "op_msg",
+    "numInterruptChecks": 25,
+    "priorityLowered": false,
+    "wasMarkedNonDeprioritizable": false,
+    "queues": {
+     "ingress": {
+      "admissions": 1,
+      "totalTimeQueuedMicros": 0
+     },
+     "ingress_request": {},
+     "execution": {
+      "admissions": 10,
+      "totalTimeQueuedMicros": 1074482
+     },
+     "writeThrottle": {}
+    },
+    "workingMillis": 148,
+    "durationMillis": 1222
+   }
+  }
+ }
+}

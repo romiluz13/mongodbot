@@ -1,15 +1,28 @@
 # Changelog
 
-Changes that matter to someone who runs MongoDBot. No version has been released yet, so this lists what the first one holds.
+Changes that matter to someone who runs MongoDBot. 0.1.0 is the first release, so it lists everything the first version holds.
 
-## Unreleased
+## 0.1.0 (2026-12-27)
 
 ### Added
 
-- A day after you approve an index, a morning brief says once whether slow queries on its first field became fewer ([how it compares](docs/approvals.md)).
+- A scheduled diagnosis opens with what MongoDBot already knew: the alert's metric, host, time and value at alert time, or the finding's evidence.
+- Diagnoses follow MongoDB Diagnose 2.0's order: symptom, baseline, what changed, suspects, the read that could clear each, one next step.
+- A cause is labelled measured only when two different live reads support it; an earlier run's guess does not count. A finding's summary loses the sentence with a figure no read shows, not the whole summary, and keeps the steps it tells you to take. Figures written in English words are checked too ([limits](docs/limits.md)).
+- A diagnosis starts with what is usual at that hour, what changed in the six hours before, and what happened the last times. Not yet run live.
+- The morning brief opens with one thing to do first: data loss or an outage, then the nearest capacity deadline, then the largest share of logged slow query time ([the order](docs/limits.md#what-it-knows-around-an-alert)).
+- The weekly checkup knows what it advised before and which index cards you declined.
+- The daily review finds queries that are new or have become much heavier, and an alert's diagnosis lists them among the changes before it. Not yet run live ([limits](docs/limits.md)).
+- You can describe your workload: critical collections, batch windows and latency targets. It adds context and never lowers a severity ([how](docs/configuration.md#describe-your-workload)).
+- Ten replayed incidents test what a diagnosis is told, and can be asked of the real model.
+- A scheduled check no longer proposes to drop an index it has read to be unique or TTL.
+- On a sharded cluster a slow query is judged on the shards' own lines, once.
+- Slow query findings say whether a query mostly waits, and on what, or mostly works.
+- Index cards show their reasons: a new index that is already covered is refused, one on a small collection says so, and a drop card shows uses, cover and how to hide the index first ([rules](docs/approvals.md)).
+- A day after you approve an index, a morning brief says once whether its main query does less work per run, or that the numbers cannot tell ([how it compares](docs/approvals.md)).
 - Each diagnosis opens with the MongoDB skill for its subject and a search of the MongoDB knowledge base, made by the code and not left to the model. The answer names the skills it read.
 - Disk forecast: a warning when a node's disk is on course to reach 90% within 30 days.
-- "What changed?" reads findings, Atlas events and approved changes of the last 1 to 168 hours, and an alert's diagnosis opens with it.
+- "What changed?" reads findings, Atlas events, approved and declined changes of the last 1 to 168 hours, and an alert's diagnosis opens with it.
 - A weekly expert checkup of your schema, queries, search and connections, one subject a morning, off unless you turn it on.
 - A proposed index can be tried on a sample first, so the card shows the query plan before and after. Off unless you turn it on ([what it copies](docs/approvals.md)).
 - A page that plays one night with MongoDBot, on made-up data, in `site/`.

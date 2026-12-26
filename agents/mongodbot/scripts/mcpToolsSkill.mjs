@@ -46,7 +46,7 @@ const READ_NOTES = {
   },
   "collection-indexes": { example: { database: "<db>", collection: "<coll>" } },
   "collection-schema": {
-    risks: "Infers the schema from a sample, so rare shapes may be missing: say it is sampled.",
+    risks: "Infers the schema from a sample, so rare shapes may be missing: say it is sampled, unless the answer's `source` says validator. With merged, some fields still come from the sample.",
     example: { database: "<db>", collection: "<coll>", sampleSize: 50 },
   },
   "collection-storage-size": { example: { database: "<db>", collection: "<coll>" } },

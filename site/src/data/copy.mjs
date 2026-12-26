@@ -50,17 +50,17 @@ export const copy = {
     // The demo's brief, shortened. The first line depends on the reader's answer to the card.
     title: "Example brief, cluster1",
     waiting: "Still open: slow query on shop.orders, index suggested.",
-    done: `Index follow-up, shop.orders: median documents read, ${number(DOCUMENTS)} to ${number(AFTER)}.`,
+    done: `Index follow-up, shop.orders: documents read per run, ${number(DOCUMENTS)} to ${number(AFTER)}.`,
     rest: ["Disk 38%, memory 62%, CPU 7%.", "Newest backup 1.6 h old. 3 of 3 nodes answer."],
   },
   learned: {
     heading: "Also on its watch",
     optional: "optional",
     items: [
-      { ...claim("What changed this week", "it lists the findings, Atlas events and approved changes of the last hours, up to a week") },
+      { ...claim("What changed this week", "it lists the findings, Atlas events, approved and declined changes of the last hours, up to a week") },
       { ...claim("Disks on course to fill up", "a disk on course to reach 90% within 30 days") },
       { ...claim("Secrets about to expire", "an Atlas secret it can see is within 14 days of expiring") },
-      { ...claim("Whether an index helped", "whether slow queries on the index's first field became fewer") },
+      { ...claim("Whether an index helped", "whether the index's main query does less work per run") },
       { ...claim("Index trials on a sample", "tries the index on a sample"), optional: true },
       { ...claim("A weekly schema checkup", "MongoDBot checks one subject, in turn schema, queries, search and connections"), optional: true },
     ],

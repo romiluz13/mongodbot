@@ -16,6 +16,7 @@ exports = async function() {
     advisorTicks: db.collection("advisorTicks"),
     work: db.collection("work"),
     writeApprovals: db.collection("write_approvals"),
+    incidents: db.collection("incidents"),
     localRequests: db.collection("local_requests"),
   };
   const outbox = db.collection("outbox");
@@ -97,6 +98,7 @@ exports = async function() {
     localRunner: gate.isLocalRunner(context.values.get("agentEngineClientId")),
     runner: context.runner && context.runner.records,
     now: () => Date.now(),
+    clock: { setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout },
     sha256Hex: gate.dailyHash("advisor", daily, sha256Hex),
     startRun: invokeClient.startRun,
     emitNotice,

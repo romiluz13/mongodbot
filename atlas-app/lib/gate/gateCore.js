@@ -5,7 +5,10 @@ const { WATCH_USER_ID, startWake, startFailureText, isKeyFailure, localRefusalTe
 const { DEFAULT_EVENT_SEVERITIES } = require("./eventsDetector");
 const { DEFAULT_TIER_RAM_GB, DEFAULT_TIER_MAX_CONNECTIONS, DEFAULT_THRESHOLDS, DEFAULT_PROJECTED_MEMORY_LIMIT_PERCENT } = require("./vitalsDetector");
 const { isArray } = require("./gateShared");
+const { alertIncident, rememberAlerts } = require("./incidentFile");
+const { masked, oneLine } = require("./incidentText");
 const { UTC, localDate, localStamp, assertClock } = require("./zoneTime");
+const { normalizeWorkload } = require("./workload");
 
 const PAGE_SIZE = 500;
 const STATE_ID = "alerts";
@@ -83,6 +86,7 @@ function normalizeConfig(raw) {
     prepareFixCards: config.prepareFixCards === true,
     expertCheckup: config.expertCheckup === true,
     quietHours: config.quietHours || null,
+    workload: normalizeWorkload(config.workload),
   };
 }
 
@@ -112,7 +116,7 @@ function alertLineOf(infos, config) {
     return (info.eventTypeName || "an alert of unknown type") + " on " + (info.clusterName || "the project") + opened;
   });
   const more = infos.length > 3 ? " and " + (infos.length - 3) + " more" : "";
-  return "Alert: " + shown.join("; ") + more;
+  return oneLine("Alert: " + shown.join("; ") + more);
 }
 
 function visibilityCauseText(read, localRunner) {
@@ -211,7 +215,12 @@ async function readContext(deps, config, at) {
 
 function describeDelta(config, alerts) {
   const parts = alerts.map((alert) => (alert.eventTypeName || "unknown event type") + " (alert " + alert.id + ")");
-  return "New OPEN Atlas alerts on cluster " + config.clusterName + ": " + parts.join(", ") + ".";
+  return oneLine("New OPEN Atlas alerts on cluster " + config.clusterName + ": " + parts.join(", ") + ".");
+}
+
+// A stream processor's error message is free text from outside, and can quote a document or the address it writes to.
+function alertForRun(alert) {
+  return alert.processorErrorMsg ? Object.assign({}, alert, { processorErrorMsg: masked(alert.processorErrorMsg) }) : alert;
 }
 
 async function dispatchWake(deps, config, at, candidateIds, open) {
@@ -224,6 +233,7 @@ async function dispatchWake(deps, config, at, candidateIds, open) {
   if (unclaimed.length === 0) return { cause: "duplicate_claim" };
 
   const context = await readContext(deps, config, at);
+  const incident = await alertIncident(deps, config, unclaimed.map((id) => open[id]), at);
 
   const hash = deps.sha256Hex(at + ":" + unclaimed.join(",")).slice(0, 32);
   const workId = "work-" + hash;
@@ -266,8 +276,9 @@ async function dispatchWake(deps, config, at, candidateIds, open) {
     kind: "alert_delta",
     groupId: config.groupId,
     clusterName: config.clusterName,
-    alerts: ids.map((id) => open[id]),
+    alerts: ids.map((id) => alertForRun(open[id])),
     context,
+    incident,
   };
   const alertInfo = payload.alerts.map(alertInfoOf);
   const alertLine = alertLineOf(alertInfo, config);
@@ -445,6 +456,7 @@ async function runTick(deps) {
     if (item.status === "OPEN" && (!item.clusterName || item.clusterName === config.clusterName)) open[item.id] = item;
   });
   const openIds = Object.keys(open);
+  const incidentMemoryError = await rememberAlerts(deps, openIds.map((id) => open[id]), at);
   const memory = await alertMemory(deps, state);
   const prevSeen = memory.seen || {};
   const retentionMs = config.seenRetentionHours * 3600 * 1000;
@@ -516,6 +528,7 @@ async function runTick(deps) {
   if (staleUncertain.length > 0) tick.staleUncertain = staleUncertain;
   if (dispatched.workId) tick.workId = dispatched.workId;
   if (dispatched.outcome) tick.outcome = dispatched.outcome;
+  if (incidentMemoryError) tick.incidentMemoryError = incidentMemoryError;
   await collections.ticks.insertOne(tick);
   return tick;
 }

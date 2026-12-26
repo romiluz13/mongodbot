@@ -22,8 +22,8 @@ const TRACE_LAG_MS = 3_000;
 const TRACE_READS = 4;
 const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export const USAGE = `Usage: node evals/run.mjs [--only id[,id]] [--cluster name] [--database name] [--base http://127.0.0.1:8791] [--timeout seconds]
-                         [--token-file path] [--traces [--traces-ssh host]] [--dry-run] [--probe-traces] [--help]
+export const USAGE = `Usage: node evals/run.mjs [--only id[,id]] [--scenarios dir] [--cluster name] [--database name] [--base http://127.0.0.1:8791]
+                         [--timeout seconds] [--token-file path] [--traces [--traces-ssh host]] [--dry-run] [--probe-traces] [--help]
 
 Run from the mongodbot directory, on the machine that runs MongoDBot (the chat page listens on 127.0.0.1:8791).
 Each scenario first sends /new and waits for the notice "Started a new conversation.", so its question opens a
@@ -36,6 +36,8 @@ forget no preference, change no finding and propose no write, and two scenarios 
 its own in the last 24 hours to be on the chat page; without one it asks nothing and is partial.
 
   --only ids        run only these scenario ids (comma separated)
+  --scenarios dir   ask the scenarios of this folder instead of evals/scenarios; evals/incidents holds ten replayed
+                    incidents, each asked from the notes in its question
   --cluster name    the watched cluster the questions name (default $MONGODBOT_CLUSTER_NAME, else an example name)
   --database name   the watched database (default $MONGODBOT_DATABASE_NAME, else an example name)
   --base url        the chat page (default ${DEFAULT_BASE}); loopback only
@@ -101,6 +103,7 @@ export async function main(argv, io = {}) {
       args: argv,
       options: {
         only: { type: "string" },
+        scenarios: { type: "string" },
         cluster: { type: "string", default: process.env.MONGODBOT_CLUSTER_NAME ?? EXAMPLE_TARGET.cluster },
         database: { type: "string", default: process.env.MONGODBOT_DATABASE_NAME ?? EXAMPLE_TARGET.database },
         base: { type: "string", default: DEFAULT_BASE },
@@ -134,7 +137,7 @@ export async function main(argv, io = {}) {
   }
 
   const fresh = { nonce: randomBytes(3).toString("hex"), code: "CW-" + randomInt(10_000, 100_000), ticket: "INC-" + randomInt(10_000, 100_000) };
-  let scenarios = await loadScenarios(io.scenarioDir, { cluster: args.cluster, database: args.database, ...fresh });
+  let scenarios = await loadScenarios(args.scenarios ?? io.scenarioDir, { cluster: args.cluster, database: args.database, ...fresh });
   if (args.only) {
     const wanted = args.only.split(",").map((id) => id.trim()).filter(Boolean);
     const unknown = wanted.filter((id) => !scenarios.some((scenario) => scenario.id === id));

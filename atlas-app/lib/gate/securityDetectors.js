@@ -205,7 +205,9 @@ function loginCandidate(kind, key, group, config, listedApart) {
     severity: agentOnly ? "info" : "warn",
     title,
     lastSeen: new Date(group.last),
+    // First, because a run is shown the first fields that fit.
     evidence: {
+      source: "Atlas database access history, which keeps 7 days and may skip lines, so this is what Atlas kept",
       count: group.count,
       ip: kind === "ip" ? key : null,
       users: users.slice(0, SHOWN * 2),
@@ -214,7 +216,6 @@ function loginCandidate(kind, key, group, config, listedApart) {
       firstAt: localStamp(group.first, config),
       lastAt: last,
       windowHours: window,
-      source: "Atlas database access history, which keeps 7 days and may skip lines, so this is what Atlas kept",
     },
   };
 }

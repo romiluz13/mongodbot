@@ -260,3 +260,28 @@ test("one vitals snapshot is kept per UTC day, the day's latest, and a failed re
   await h.run();
   assert.deepStrictEqual(h.days(), ["vitals-day:2026-11-30", "vitals-day:2026-12-01"]);
 });
+
+test("a day keeps every tier its checks saw, also one it scaled up to and back from", async () => {
+  const h = sweepHarness();
+  const at = async (tier, minutes) => {
+    h.env.cluster = clusterBody({ instanceSize: tier });
+    h.clock.t += minutes * MIN;
+    await h.run();
+  };
+  await at("M30", 0);
+  await at("M40", 30);
+  await at("M30", 30);
+  await at("M30", 30);
+  const day = h.doc("vitals-day:2026-11-30");
+  assert.deepStrictEqual([day.tier, day.tiers], ["M30", ["M30", "M40"]]);
+  assert.strictEqual(h.doc("vitals").tiers, undefined);
+  await at("M30", 24 * 60);
+  assert.deepStrictEqual(h.doc("vitals-day:2026-12-01").tiers, ["M30"]);
+});
+
+test("a day's record from before the list was kept counts as its one tier", async () => {
+  const h = sweepHarness();
+  h.collections.gateState.docs.push({ _id: "vitals-day:2026-11-30", tier: "M40" });
+  await h.run();
+  assert.deepStrictEqual(h.doc("vitals-day:2026-11-30").tiers, ["M40", "M30"]);
+});

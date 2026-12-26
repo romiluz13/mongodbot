@@ -167,7 +167,7 @@ test("connections open at 80% of the tier's per-node maximum as warn and at 95% 
   const { result } = await read(onAllNodes({ CONNECTIONS: [2850], SYSTEM_MEMORY_USED: [2000000] }));
   const finding = byId(result)[CONNECTIONS];
   assert.strictEqual(finding.title, "shopcluster connections at 95% of the 3000 per-node maximum (M30)");
-  assert.deepStrictEqual(finding.evidence, { tier: "M30", maxConnections: 3000, connections: 2850, percent: 95, node: "shopcluster-shard-00-00.xy9z0.mongodb.net", average4hConnections: 2850 });
+  assert.deepStrictEqual(finding.evidence, { tier: "M30", maxConnections: 3000, connections: 2850, percent: 95, node: "shopcluster-shard-00-00.xy9z0.mongodb.net", processId: SECONDARY_A, average4hConnections: 2850 });
 });
 
 test("the busiest node drives connections, and the per-node maximum follows the tier's documented table", async () => {
@@ -193,7 +193,7 @@ test("disk opens at 80% as warn and at 90% as critical of DISK_PARTITION_SPACE_P
   }
   const { result } = await read(onAllNodes({ DISK_PARTITION_SPACE_PERCENT_USED: [91.4], SYSTEM_MEMORY_USED: [2000000] }));
   assert.strictEqual(byId(result)[DISK].title, "shopcluster disk 91% full");
-  assert.deepStrictEqual(byId(result)[DISK].evidence, { percent: 91.4, node: "shopcluster-shard-00-00.xy9z0.mongodb.net", average4hPercent: 91.4 });
+  assert.deepStrictEqual(byId(result)[DISK].evidence, { percent: 91.4, node: "shopcluster-shard-00-00.xy9z0.mongodb.net", processId: SECONDARY_A, average4hPercent: 91.4 });
 });
 
 test("the thresholds, the per-node maximums and the tier RAM table come from configuration, with the documented values as defaults", async () => {
@@ -330,7 +330,7 @@ test("query targeting: documents scanned per returned at or over 1000 on each of
     finding.title,
     "shopcluster query targeting is poor: 1300 documents scanned per document returned on " + PRIMARY_NAME + ", at or over 1000 for the last 15 minutes (Atlas alerts at 1000; ideal is close to 1)"
   );
-  assert.deepStrictEqual(finding.evidence, { metric: "QUERY_TARGETING_SCANNED_OBJECTS_PER_RETURNED", node: PRIMARY_NAME, value: 1300, points: [1100, 1250, 1300], limit: 1000, windowMinutes: 15 });
+  assert.deepStrictEqual(finding.evidence, { metric: "QUERY_TARGETING_SCANNED_OBJECTS_PER_RETURNED", node: PRIMARY_NAME, processId: PRIMARY, value: 1300, points: [1100, 1250, 1300], limit: 1000, windowMinutes: 15 });
   assert.strictEqual(byId(result)[TARGETING_SCANNED], undefined, "the index-keys ratio is its own check and stayed healthy");
 });
 
@@ -524,4 +524,13 @@ test("a clock a little behind Atlas, or points a second off the five-minute grid
     const result = await vitalsDetector.read({ reader }, config(), {}, NOW);
     assert.strictEqual((byId(result)[DISK] || {}).severity, "critical", name);
   }
+});
+
+test("a router beside a mongod shares its name, and the finding holds the busy process's own id and average", async () => {
+  const ROUTER = PRIMARY.replace("27017", "27016");
+  const env = vitalsEnv({ values: { [ROUTER]: { CONNECTIONS: [2750] }, [PRIMARY]: { CONNECTIONS: [40] } } });
+  const mongod = env.processes.results.find((item) => item.id === PRIMARY);
+  env.processes.results.push(Object.assign({}, mongod, { id: ROUTER, port: 27016, typeName: "SHARD_MONGOS" }));
+  const evidence = byId((await read(env)).result)[CONNECTIONS].evidence;
+  assert.deepStrictEqual([evidence.node, evidence.processId, evidence.connections, evidence.average4hConnections], [mongod.userAlias, ROUTER, 2750, 2750]);
 });

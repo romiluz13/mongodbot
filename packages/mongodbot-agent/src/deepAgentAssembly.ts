@@ -9,11 +9,12 @@ import { backupModelMiddleware } from "./backupModel.js";
 import type { MongoDBotAgentOptions, MongoDBotSubagent } from "./agentOptions.js";
 import { helperRecordsMiddleware } from "./evidenceLedger.js";
 import { DEPLOYMENT_FACTS_TOOL, WHAT_CHANGED_TOOL, deploymentFactsMiddleware } from "./factSheet.js";
+import { INCIDENT_FILE_TOOL } from "./factTools.js";
 import { jsonSafeSkillsMiddleware } from "./jsonSafeSkills.js";
 import { jsonSafeSummarizationMiddleware } from "./jsonSafeSummarization.js";
 import { MEMORY_CONTEXT_TOOL, RECENTLY_TOLD_TOOL } from "./memoryTools.js";
 import { SAVED_PREFERENCES_TOOL } from "./preferenceTools.js";
-import type { Owner } from "./owner.js";
+import { resolveOwner, type Owner } from "./owner.js";
 import { progressStepsMiddleware } from "./progressSteps.js";
 import { requestViewMiddleware } from "./requestView.js";
 import { sandboxFiles, sandboxFilesystemMiddleware } from "./sandboxFiles.js";
@@ -90,7 +91,10 @@ export function assembleDeepAgent<Tool extends { name: string }, Backend extends
   { backend, skillSources, watchMode, onStep, owner, currentPayload, backupModel }: DeepAgentAssemblyInput<Backend>,
 ): AssembledDeepAgent<Tool, Backend> {
   const { skills, subagents, middleware, systemPrompt, ...rest } = options;
-  const procedure = `\n## The watch-mode skill, whole\n\n${watchMode.replace(/^---\n[\s\S]*?\n---\n/, "").trim()}\n`;
+  // The prompt tells the agent to write the owner's zone, so the skill's example must not show another.
+  const { zoneLabel } = owner ?? resolveOwner();
+  const skill = watchMode.replace(/^---\n[\s\S]*?\n---\n/, "").trim().replace(/(\d\d:\d\d) UTC\b/g, (_, clock: string) => `${clock} ${zoneLabel}`);
+  const procedure = `\n## The watch-mode skill, whole\n\n${skill}\n`;
   const offered = new Set(options.tools.map((tool) => tool.name));
   const sources = skillSources(skills);
   const opening = deploymentFactsMiddleware({
@@ -99,6 +103,7 @@ export function assembleDeepAgent<Tool extends { name: string }, Backend extends
     preferences: offered.has(SAVED_PREFERENCES_TOOL),
     told: offered.has(RECENTLY_TOLD_TOOL),
     changed: offered.has(WHAT_CHANGED_TOOL),
+    incident: offered.has(INCIDENT_FILE_TOOL),
     ...(owner === undefined ? {} : { owner }),
     ...(sources[0] === undefined ? {} : { expert: { skillFolder: sources[0], search: offered.has(SEARCH_KNOWLEDGE_TOOL_NAME), ...(currentPayload === undefined ? {} : { currentPayload }) } }),
   });

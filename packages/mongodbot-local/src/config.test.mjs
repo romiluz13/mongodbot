@@ -302,3 +302,10 @@ test("the notify token is the one in secrets.env, never one the environment alre
   assert.deepStrictEqual(env, {});
   assert.throws(() => loadConfig({ TELEGRAM_BOT_TOKEN: "9:inherited" }, notifyDir(t, NOTIFY_VALUES, "")), /put TELEGRAM_BOT_TOKEN in/);
 });
+
+test("a wrong workload card is refused at load with the file and the place that is wrong", () => {
+  const withCard = (workload) => ({ pollConfig: {}, gateConfig: { workload }, telegramChatId: "1", invokeConfig: {}, agentEngineClientId: "local-stub", agentEngineClientSecret: "local-stub" });
+  const right = { critical: ["orders"], batch: [{ name: "nightly-import", start: "02:00", end: "03:00" }] };
+  withValues(withCard(right), (dir) => assert.deepStrictEqual(loadConfig({}, dir).values.gateConfig.workload, right));
+  withValues(withCard({ batch: [{ name: "nightly-import", start: "2am", end: "03:00" }] }), (dir) => assert.throws(() => loadConfig({}, dir), /values\.json: gate config: workload\.batch\[0\]\.start must be a time such as 02:00/));
+});

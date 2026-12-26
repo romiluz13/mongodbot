@@ -27,5 +27,5 @@ test("the count starts at none and has read every document when the third beat i
 
 test("the scene's documents and the demo's numbers are the same ones", () => {
   assert.equal(WALL.columns * WALL.rows, DOCUMENTS);
-  assert.ok(briefAfterApprove.join(" ").includes(`median documents examined ${DOCUMENTS} to ${AFTER}`));
+  assert.ok(briefAfterApprove.join(" ").includes(`examined ${AFTER} documents per run in the 24 h after, ${DOCUMENTS} before`));
 });

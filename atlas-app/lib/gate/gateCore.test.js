@@ -54,6 +54,7 @@ function harness(options) {
     gateState: fakeCollection("gateState"),
     ticks: fakeCollection("ticks"),
     work: fakeCollection("work"),
+    incidents: fakeCollection("incidents"),
   };
   const notices = [];
   const startRunCalls = [];
@@ -541,7 +542,7 @@ test("context reads happen only on a wake, use the allowlist and cluster filter,
   h.env.alerts.push(alert(ID_B));
   const tick = await h.tick();
   assert.strictEqual(tick.cause, "wake");
-  const eventCalls = h.readerCalls.filter((c) => c.op === "listEvents");
+  const eventCalls = h.readerCalls.filter((c) => c.op === "listEvents" && c.params.clusterNames);
   assert.deepStrictEqual(
     eventCalls.map((c) => c.params.pageNum),
     [1, 2, 3]

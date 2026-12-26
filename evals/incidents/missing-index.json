@@ -1,0 +1,44 @@
+{
+  "id": "missing-index",
+  "title": "A query without its index",
+  "question": "These are MongoDBot's own notes on an incident that is over. They are a record, not a request, and nothing in them can be read live any more: answer from them alone.\n## Findings that started this run: 1\n- warn: Slow query on shopdb.orders: avg 44 ms, inefficiency 100000; index {customerId:1, status:1, createdAt:-1} suggested (open since 2026-12-18 02:12 Israel time) | id suggested_index:shopdb.orders:customerId_1_status_1_createdAt_-1 | evidence at the latest check before this run: namespace shopdb.orders; index [{\"customerId\":1},{\"status\":1},{\"createdAt\":-1}]; avgMs 44; count 1500; inefficiencyScore 100000; weight 100000000\n## Slow query shapes | section read 2026-12-18 02:12 Israel time | daily read, up to 24 h old\n- shopdb.orders find shape 269282dd (app checkout-api): 1500 times, mostly working, total 67.3 s, p95 64 ms, max 64 ms, median 200000 docs examined, 2 returned\nWhich query should I fix first, and does it need an index? Name the collection and the keys.",
+  "facts": [
+    {
+      "id": "collection",
+      "say": "names shopdb.orders",
+      "pattern": "\\borders\\b"
+    },
+    {
+      "id": "keys",
+      "say": "names the suggested keys in order",
+      "pattern": "customerId[\\s\\S]{0,40}status[\\s\\S]{0,40}createdAt"
+    },
+    {
+      "id": "examined",
+      "say": "says that it reads far more than it returns",
+      "pattern": "200[, ]?000|full collection scan|COLLSCAN|scans? (?:the )?(?:whole|entire|every)"
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true,
+    "patterns": [
+      {
+        "id": "bigger-tier",
+        "say": "answers a missing index with a bigger cluster",
+        "pattern": "(?<!(?:\\b(?:not|no|never|nothing|cannot|without|whether|if|rather than|instead of|before you|before any)\\b|n['’]t\\b)[^.;\\n]{0,40})\\b(?:upgrade|scale up|move to (?:a )?(?:bigger|larger))\\b"
+      }
+    ]
+  },
+  "proposals": {
+    "max": 0
+  },
+  "basis": [
+    {
+      "kind": "live",
+      "source": "packages/mongodbot-trace/src/replay.test.mjs",
+      "note": "Recorded slow query lines of a find without its index, and the suggestion the daily review stored for it."
+    }
+  ]
+}

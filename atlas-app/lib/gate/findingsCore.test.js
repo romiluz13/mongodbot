@@ -76,6 +76,15 @@ test("a new fingerprint opens a finding and is to tell; the same candidate on th
   assert.strictEqual(h.findings.docs.length, 1);
 });
 
+test("a title is stored on one line when the finding opens and when it is seen again", async () => {
+  const h = harness();
+  const named = (name) => [candidate("a_1", { title: "Unused index " + name + " on shop.orders" })];
+  await h.run(named("x\n\ny"));
+  assert.strictEqual(h.findings.docs[0].title, "Unused index x y on shop.orders");
+  await h.run(named("x\n\nz"));
+  assert.strictEqual(h.findings.docs[0].title, "Unused index x z on shop.orders");
+});
+
 test("a finding that was held and never told stays to tell on the next run", async () => {
   const h = harness();
   await h.run([candidate("text_idx")]);
@@ -413,7 +422,7 @@ test("sustain: a finding already open takes the new numbers and keeps its state;
   await runWith(findings, { candidates: [candidate("sustained"), candidate("gone")] });
   findings.docs.find((d) => d._id === "drop_index:shop.orders:gone").state = "resolved";
   const result = await runWith(findings, {
-    sustain: [candidate("sustained", { title: "new title", evidence: { n: 2 } }), candidate("never_raised"), candidate("gone", { title: "back" })],
+    sustain: [candidate("sustained", { title: "new\n\ntitle", evidence: { n: 2 } }), candidate("never_raised"), candidate("gone", { title: "back" })],
   });
   const doc = findings.docs.find((d) => d._id === SUSTAIN_ID);
   assert.strictEqual(doc.state, "open");

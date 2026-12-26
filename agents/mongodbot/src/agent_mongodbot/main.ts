@@ -43,6 +43,7 @@ import {
   registerDocsAndWebTools,
   registerFactSheetTool,
   registerFindingsTools,
+  registerIncidentFileTool,
   registerClusterMetricsTool,
   registerLocalServerTool,
   registerMemoryTools,
@@ -78,6 +79,7 @@ if (registerMemoryTools(app, { owner })) {
 }
 registerFindingsTools(app, { owner });
 registerFactSheetTool(app, { owner });
+registerIncidentFileTool(app, { owner, currentPayload: getCurrentPayload });
 registerPingRecordTools(app, { owner });
 registerWriteProposalTool(app, {
   target: resolveWatchedTarget(mongodbotConfig.watchedTarget),

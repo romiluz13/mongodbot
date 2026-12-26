@@ -174,7 +174,7 @@ export function createLocalGate({ server, gated, inspect = dockerInspector(), re
     }
   }
 
-  // The server's delete removes the container and leaves its volumes (seen with 3.4.0).
+  // The server's delete removes the container and leaves its volumes (seen with 3.4.0; its code is the same in 3.6.0).
   async function removeData(name, { id, volumes, own }, outcome) {
     if (own.length === 0) return volumes.length && outcome.ok ? [kept(volumes)] : [];
     const left = (why) => ["Its Docker volumes were left alone, because " + why + ": " + both(own) + "."];

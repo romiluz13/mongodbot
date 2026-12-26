@@ -14,13 +14,14 @@
  * limitations under the License.
  */
 
-// mongodb-diagnose is vendored unchanged at commit 834bcbd with its
+// mongodb-diagnose is vendored unchanged at commit ca545e5 with its
 // MIT notice, as the reference copy `watch-mode` adapts. It is kept outside the
 // skills folder, so the agent does not load it.
-// `fixtures/mongodb-diagnose-834bcbd.git-blobs` lists the git blob id of every
-// file in that commit's plugins/mongodb-diagnose/skills/mongodb-diagnose and of
-// its LICENSE (`git ls-tree -r 834bcbd`), so the check needs no clone. A blob id
-// is the SHA-1 of the content with git's header: equal ids mean equal bytes.
+// `fixtures/mongodb-diagnose-ca545e5.git-blobs` lists the git blob id of every
+// file of that commit's skill folder, of the six gateway files that hold the
+// rules, of docs/design.md and of its LICENSE (`git ls-tree -r ca545e5`), so the
+// check needs no clone. A blob id is the SHA-1 of the content with git's header:
+// equal ids mean equal bytes.
 // When a clone of mongodb-diagnose sits beside this repository, the manifest and
 // every byte are also checked against the commit itself.
 
@@ -31,13 +32,16 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const PIN = "834bcbd78edd0c63fcac2e5bbb8405995facad90";
-const SKILL_PATH = "plugins/mongodb-diagnose/skills/mongodb-diagnose";
+const PIN = "ca545e5e3445fa31481e1b13866ef854be456080";
+const PLUGIN_PATH = "plugins/mongodb-diagnose";
+const SKILL_PATH = `${PLUGIN_PATH}/skills/mongodb-diagnose`;
+// The files the rules in `watch-mode` are taken from.
+const GATEWAY_FILES = ["explain", "referee", "score", "shapes", "slowlog", "survey"].map((name) => `gateway/${name}.py`);
 const vendored = path.resolve(import.meta.dirname, "../../reference/mongodb-diagnose");
 const upstream = path.resolve(import.meta.dirname, "../../../../../mongodb-diagnose");
 
 const manifest = new Map(
-  readFileSync(path.join(import.meta.dirname, "fixtures/mongodb-diagnose-834bcbd.git-blobs"), "utf8")
+  readFileSync(path.join(import.meta.dirname, "fixtures/mongodb-diagnose-ca545e5.git-blobs"), "utf8")
     .trim()
     .split("\n")
     .map((line) => {
@@ -73,11 +77,12 @@ const upstreamHasPin = (() => {
 })();
 
 describe("the vendored mongodb-diagnose skill", () => {
-  it("holds exactly the files of commit 834bcbd and its LICENSE", () => {
+  it("holds exactly the skill, the rules, the design and the LICENSE of commit ca545e5", () => {
     expect(filesUnder(vendored).sort()).toEqual([...manifest.keys()].sort());
+    expect([...manifest.keys()]).toEqual(expect.arrayContaining(["SKILL.md", "docs/design.md", "LICENSE", ...GATEWAY_FILES]));
   });
 
-  it("is byte-identical to commit 834bcbd", () => {
+  it("is byte-identical to commit ca545e5", () => {
     for (const [file, blob] of manifest) {
       expect(gitBlobId(readFileSync(path.join(vendored, file))), file).toBe(blob);
     }
@@ -101,22 +106,19 @@ describe("the vendored mongodb-diagnose skill", () => {
   });
 
   it.skipIf(!upstreamHasPin)("matches the commit in the local clone, byte for byte", () => {
-    const listed = git("ls-tree", "-r", PIN, "--", "LICENSE", SKILL_PATH)
+    const vendoredAs = (file: string) => file.replace(`${SKILL_PATH}/`, "").replace(`${PLUGIN_PATH}/`, "");
+    const listed = git("ls-tree", "-r", PIN, "--", "LICENSE", "docs/design.md", SKILL_PATH, ...GATEWAY_FILES.map((file) => `${PLUGIN_PATH}/${file}`))
       .toString()
       .trim()
       .split("\n")
       .map((line) => {
         const [meta, file] = line.split("\t") as [string, string];
-        return [file.replace(`${SKILL_PATH}/`, ""), meta.split(" ")[2]] as const;
+        return { file, blob: meta.split(" ")[2]! };
       });
-    expect(new Map(listed)).toEqual(manifest);
+    expect(new Map(listed.map(({ file, blob }) => [vendoredAs(file), blob]))).toEqual(manifest);
 
-    for (const [file] of manifest) {
-      const upstreamFile = file === "LICENSE" ? "LICENSE" : `${SKILL_PATH}/${file}`;
-      expect(
-        readFileSync(path.join(vendored, file)).equals(git("show", `${PIN}:${upstreamFile}`)),
-        file,
-      ).toBe(true);
+    for (const { file } of listed) {
+      expect(readFileSync(path.join(vendored, vendoredAs(file))).equals(git("show", `${PIN}:${file}`)), file).toBe(true);
     }
   });
 });

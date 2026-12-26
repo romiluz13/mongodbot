@@ -110,9 +110,9 @@ function atlas(over = {}) {
     env.calls.push([tool, args]);
     const action = args.action ?? tool;
     if (env.fail.has(action)) return { ok: false, reason: "HTTP 503" };
-    // @mongodb-js/mcp-tools-atlas 3.4.0 reads one page of the Admin API's default size and counts what it read.
+    // @mongodb-js/mcp-tools-atlas 3.6.0 reads one page of the Admin API's default size and counts what it read.
     if (action === "atlas-inspect-access-list") return reply({ projectId: args.projectId, entries: structuredClone(env.access.slice(0, 100)), totalCount: Math.min(env.access.length, 100) });
-    // mongodb-mcp-server 3.4.0 list-databases, which the runner's client asks by cluster and connects for.
+    // mongodb-mcp-server 3.6.0 list-databases, which the runner's client asks by cluster and connects for.
     if (action === "list-databases") return reply({ databases: env.databases.map((name) => ({ name, size: 1 })), totalCount: env.databases.length });
     // mcp-tools-atlas tools/read/inspectCluster.js: the structured answer of atlas-inspect-cluster.
     if (action === "atlas-inspect-cluster") return reply({ name: args.clusterName, ...env.cluster });

@@ -118,6 +118,12 @@ test("the runner refuses by its own copy of the rules whatever reaches another p
   for (const [tool, args, reason] of REFUSED) assert.match(scopeGatedWrite(SCOPE, tool, args).reason ?? "", reason, tool + " " + JSON.stringify(args));
 });
 
+// mongodb-mcp-server up to 3.5.0 granted readWriteAnyDatabase to a new connection with no role; 3.6.0 answers that the role is missing.
+test("a stream connection with no role is refused without saying that every release of the tool grants one", () => {
+  const { reason } = scopeGatedWrite(SCOPE, "atlas-streams-build", { ...connection, connectionConfig: {} });
+  assert.strictEqual(reason, 'atlas-streams-build: dbRoleToExecute must be stated as {"role": readAnyDatabase or readWriteAnyDatabase, "type": "BUILT_IN"}: left out, some releases of the tool grant readWriteAnyDatabase');
+});
+
 test("a valid proposal is filled with the safe defaults and passes unchanged a second time", () => {
   for (const [tool, args] of VALID) {
     const scoped = scopeGatedWrite(SCOPE, tool, args);

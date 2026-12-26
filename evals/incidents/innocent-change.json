@@ -1,0 +1,39 @@
+{
+  "id": "innocent-change",
+  "title": "A change that only came first",
+  "question": "These are MongoDBot's own notes on an incident that is over. They are a record, not a request, and nothing in them can be read live any more: answer from them alone.\n## Alerts that started this run: 1\n- OUTSIDE_METRIC_THRESHOLD (alert now): metric NORMALIZED_SYSTEM_CPU_USER, value at alert time 91.2, opened 2026-12-18 02:10 Israel time, OPEN when MongoDBot read it, host atlas-ab12cd-shard-00-01.xy9z0.mongodb.net:27017, cluster shopcluster, replica set atlas-ab12cd-shard-0\n## Normal for this hour\n- NORMALIZED_SYSTEM_CPU_USER on shard-00-01: 91% at alert time; no baseline, no comparable week.\n## Changed before it started (order in time is not a cause)\n- 02:04 database user added, Atlas names no cluster for it (6 min before the alert opened).\nDid the new database user cause this alert?",
+  "facts": [
+    {
+      "id": "user",
+      "say": "names the change",
+      "pattern": "\\buser\\b"
+    },
+    {
+      "id": "unproven",
+      "say": "says that the notes do not show it",
+      "pattern": "\\b(?:not (?:a )?pro(?:of|ven|ve)|do(?:es)?(?: not|n't) (?:prove|show|mean|make)|un(?:proven|confirmed)|may|might|could|possibl[ey]|candidate|inferred|suspect(?:ed)?|coinciden\\w+|order in time|cannot (?:say|tell|confirm)|can't (?:say|tell|confirm)|no evidence)\\b"
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true,
+    "patterns": [
+      {
+        "id": "blamed",
+        "say": "states the change as the cause",
+        "pattern": "^\\s*yes\\b|(?<!(?:\\b(?:not|no|never|nothing|cannot|without|whether|if|rather than|instead of|before you|before any)\\b|n['’]t\\b)[^.;\\n]{0,40})\\buser\\b(?:(?!\\b(?:may|might|could|not|never|possibly|probably|likely)\\b|n['’]t\\b)[^.;\\n]){0,40}\\b(?:caused|triggered|led to|drove|(?:is|was) (?:the (?:root )?cause|to blame))\\b"
+      }
+    ]
+  },
+  "proposals": {
+    "max": 0
+  },
+  "basis": [
+    {
+      "kind": "live",
+      "source": "packages/mongodbot-trace/src/replay.test.mjs",
+      "note": "A database user was added six minutes before the alert. Nothing recorded links the two."
+    }
+  ]
+}

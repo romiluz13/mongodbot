@@ -5,6 +5,7 @@ const assert = require("node:assert");
 const crypto = require("crypto");
 const { runAdvisor } = require("./advisorCore");
 const { createAdminReader } = require("./adminReader");
+const { INSIGHT_DETECTORS } = require("./insightDetectors");
 const { clone, fakeCollection } = require("./testSupport");
 const { withQuietDatabases } = require("./healthSupport");
 
@@ -85,7 +86,7 @@ function harness() {
   };
 }
 
-test("the reader asks for the last window of query shape summaries with the 2025-03-12 version and pages the alert configurations with 2023-01-01", async () => {
+test("the reader asks for a window of query shape summaries, narrowed to namespaces and hashes when given, with the 2025-03-12 version and pages the alert configurations with 2023-01-01", async () => {
   const requests = [];
   const reader = createAdminReader({
     http: {
@@ -102,11 +103,16 @@ test("the reader asks for the last window of query shape summaries with the 2025
     now: () => MORNING,
   });
   await reader.getQueryShapeSummaries({ groupId: GROUP_ID, clusterName: "cluster1", since: 1000, nSummaries: 100 });
+  await reader.getQueryShapeSummaries({ groupId: GROUP_ID, clusterName: "cluster1", since: 1000, until: 2000, nSummaries: 100, namespaces: ["shopdb.orders"], queryShapeHashes: ["A1", "B2"] });
   await reader.listAlertConfigs({ groupId: GROUP_ID, pageNum: 1, itemsPerPage: 500, includeCount: false });
+  await reader.getQueryShapeDetails({ groupId: GROUP_ID, clusterName: "cluster1", queryShapeHash: "A1", since: 1000 });
+  assert.strictEqual(requests[3].url, V2 + "/clusters/cluster1/queryShapeInsights/A1/details?since=1000");
+  assert.deepStrictEqual(requests[3].headers.Accept, ["application/vnd.atlas.2025-03-12+json"]);
   assert.strictEqual(requests[0].url, V2 + "/clusters/cluster1/queryShapeInsights/summaries?since=1000&nSummaries=100");
   assert.deepStrictEqual(requests[0].headers.Accept, ["application/vnd.atlas.2025-03-12+json"]);
-  assert.strictEqual(requests[1].url, V2 + "/alertConfigs?pageNum=1&itemsPerPage=500&includeCount=false");
-  assert.deepStrictEqual(requests[1].headers.Accept, ["application/vnd.atlas.2023-01-01+json"]);
+  assert.strictEqual(requests[1].url, V2 + "/clusters/cluster1/queryShapeInsights/summaries?since=1000&until=2000&nSummaries=100&namespaces=shopdb.orders&queryShapeHashes=A1&queryShapeHashes=B2");
+  assert.strictEqual(requests[2].url, V2 + "/alertConfigs?pageNum=1&itemsPerPage=500&includeCount=false");
+  assert.deepStrictEqual(requests[2].headers.Accept, ["application/vnd.atlas.2023-01-01+json"]);
 });
 
 test("the advisor reads the last 24 hours of query shapes and stores the costliest ones as facts, saying the counts are a sample", async () => {
@@ -125,9 +131,10 @@ test("the advisor reads the last 24 hours of query shapes and stores the costlie
   const lines = h.facts("query_shapes");
   assert.match(lines[0], /^Query shapes, 24 h to 2026-11-30 .*: 2 application shapes in the 6 Atlas returned; costliest first/);
   assert.match(lines[1], /sample rate 0\.05/);
-  assert.strictEqual(lines[2], "shopdb.orders find: 40 runs, 45.2 s working in total, 1130.3 ms each, 120.0 documents examined per returned");
-  assert.strictEqual(lines[3], "shopdb.carts update: 3 runs, 0.9 s working in total, 300.0 ms each, 120.0 documents examined per returned");
-  assert.strictEqual(lines.length, 4);
+  assert.strictEqual(lines[2], "Cannot compare queries with earlier days: 0 of the 3 days needed are kept.");
+  assert.strictEqual(lines[3], "shopdb.orders find: 40 runs, 45.2 s working in total, 1130.3 ms each, 120.0 documents examined per returned");
+  assert.strictEqual(lines[4], "shopdb.carts update: 3 runs, 0.9 s working in total, 300.0 ms each, 120.0 documents examined per returned");
+  assert.strictEqual(lines.length, 5);
 });
 
 test("only ten query shapes are stored, and the heading says how many there were", async () => {
@@ -136,8 +143,8 @@ test("only ten query shapes are stored, and the heading says how many there were
   await h.tick();
   const lines = h.facts("query_shapes");
   assert.match(lines[0], /14 application shapes in the 14 Atlas returned/);
-  assert.strictEqual(lines.length, 12);
-  assert.match(lines[2], /^shopdb\.c13 find/);
+  assert.strictEqual(lines.length, 13);
+  assert.match(lines[3], /^shopdb\.c13 find/);
 });
 
 test("a tier without query shape insights is recorded in Atlas's own words, not as an empty result", async () => {
@@ -229,4 +236,71 @@ test("an unreadable alert settings read is a blind spot and resolves nothing", a
   assert.strictEqual(tick.detectors.alert_configs.status, "unavailable");
   assert.strictEqual(h.finding("alert_configs:none_enabled").state, "open");
   assert.deepStrictEqual(h.spots("Alert settings"), [{ source: "Alert settings", reason: "Atlas refused access (403)", fix: "grant the signal service account the Project Read Only role." }]);
+});
+
+// totalTimeToResponseMicros and totalWorkingMillis as the 2025-03-12 schema describes them: microseconds up to the first batch, and milliseconds that run on through getMore.
+const shapesRead = (summaries, config) => {
+  const detector = INSIGHT_DETECTORS.find((entry) => entry.name === "query_shapes");
+  return detector.detect({ answer: { summaries }, at: MORNING }, Object.assign({ databaseName: "shopdb", timeZone: "UTC", timeZoneLabel: "UTC" }, config || {})).facts;
+};
+const waiter = (overrides) => shape("shopdb.carts", "find", 800, Object.assign({ docsExamined: 40, totalTimeToResponseMicros: 36000000 }, overrides || {}));
+
+test("a query shape that mostly waits is named first, with its time to respond beside its working time and the busiest work of the same day", () => {
+  const facts = shapesRead([shape("shopdb.orders", "aggregate", 45210, { totalTimeToResponseMicros: 45900000 }), waiter(), shape("payroll.salaries", "find", 90000), shape("payroll.runs", "find", 30000), shape("shopdb.tiny", "find", 400)]);
+  assert.match(facts[0], /^Query shapes, 24 h/);
+  assert.strictEqual(facts[1], "Mostly waiting: shopdb.carts find, 40 runs, 36.0 s to first response, 0.8 s working. Look for the work it waits behind first.");
+  assert.strictEqual(facts[2], "Busiest work of the same 24 h, which a waiting query may wait behind: shopdb.orders aggregate 45.2 s; 2 shapes of other databases 120.0 s.");
+  assert.strictEqual(facts[3], "shopdb.orders aggregate: 40 runs, 45.2 s working in total, 45.9 s to first response, 1130.3 ms each, 120.0 documents examined per returned");
+  assert.doesNotMatch(facts.join("\n"), /payroll/);
+});
+
+test("trap: a heavy query shape that also waits is not cleared", () => {
+  const facts = shapesRead([waiter({ docsExamined: 8000000, docsReturned: 40 })]);
+  assert.strictEqual(facts[1], "Heavy, and also waiting: shopdb.carts find, 40 runs, 36.0 s to first response, 0.8 s working. It may wait behind copies of itself, so the waiting does not clear it.");
+  assert.doesNotMatch(facts.join("\n"), /Mostly waiting/);
+});
+
+test("trap: waiting is claimed only on a clear excess, and its absence never", () => {
+  const cases = {
+    "microseconds read as milliseconds": { totalTimeToResponseMicros: 900000 },
+    "a third more than its working time": { totalTimeToResponseMicros: 1200000 },
+    "getMore work after the first batch": { totalTimeToResponseMicros: 200000 },
+    "one lost millisecond a run": { execCount: 1000, totalWorkingMillis: 2900, avgWorkingMillis: 2.9, totalTimeToResponseMicros: 6000000 },
+    "quick runs": { execCount: 40, totalWorkingMillis: 0, avgWorkingMillis: 0, totalTimeToResponseMicros: 160000 },
+    "no response time": { totalTimeToResponseMicros: undefined },
+    "no run count": { execCount: undefined },
+  };
+  Object.keys(cases).forEach((name) => {
+    const text = shapesRead([waiter(cases[name])]).join("\n");
+    assert.doesNotMatch(text, /Mostly waiting|also waiting|Busiest work/, name);
+    assert.doesNotMatch(text, /not waiting|no waiting|mostly working/i, name);
+  });
+  const facts = shapesRead([waiter({ totalTimeToResponseMicros: 900000 })]);
+  assert.strictEqual(facts[facts.length - 2], "A shape not marked as waiting may still wait: work on later batches counts as working time and can hide it.");
+});
+
+test("a waiting shape with nothing busy beside it names no candidate, and one with no database configured names every database", () => {
+  assert.doesNotMatch(shapesRead([waiter()]).join("\n"), /Busiest work/);
+  const all = shapesRead([waiter(), shape("payroll.salaries", "find", 90000)], { databaseName: undefined });
+  assert.strictEqual(all[2], "Busiest work of the same 24 h, which a waiting query may wait behind: payroll.salaries find 90.0 s.");
+});
+
+test("three waiting shapes are named, the longest wait first, and the rest are counted", () => {
+  const facts = shapesRead([1, 2, 3, 4, 5].map((n) => waiter({ namespace: "shopdb.w" + n, totalTimeToResponseMicros: n * 10000000 })));
+  assert.deepStrictEqual(facts.slice(1, 5).map((line) => line.slice(0, 34)), ["Mostly waiting: shopdb.w5 find, 40", "Mostly waiting: shopdb.w4 find, 40", "Mostly waiting: shopdb.w3 find, 40", "2 more query shapes also wait."]);
+});
+
+test("trap: the shape with the most working time is not cleared for waiting too, nor left out of the busiest work", () => {
+  const busiest = shape("shopdb.orders", "find", 1000000, { execCount: 1000, docsExamined: 200000000, docsReturned: 10000000, totalTimeToResponseMicros: 2500000000 });
+  const facts = shapesRead([busiest, shape("shopdb.items", "find", 2000), waiter()]);
+  assert.match(facts[1], /^Heavy, and also waiting: shopdb\.orders find/);
+  assert.match(facts[2], /^Mostly waiting: shopdb\.carts find/);
+  assert.match(facts[3], /wait behind: shopdb\.orders find 1000\.0 s; shopdb\.items find 2\.0 s\./);
+  assert.strictEqual(facts[facts.length - 1], "Atlas's list does not name the application of a query shape, so queries of MongoDB's own tools and its MCP server can be among these.");
+});
+
+test("a waiting shape that reads far in index keys is heavy, and trap: one whose keys were its answer is not", () => {
+  assert.match(shapesRead([waiter({ docsExamined: 0, keysExamined: 80000000, docsReturned: 40 })])[1], /^Heavy, and also waiting: shopdb\.carts find/);
+  assert.match(shapesRead([waiter({ docsExamined: 0, keysExamined: 80000000, docsReturned: 80000000 })])[1], /^Mostly waiting: shopdb\.carts find/);
+  assert.match(shapesRead([waiter({ keysExamined: undefined })])[1], /^Mostly waiting/);
 });

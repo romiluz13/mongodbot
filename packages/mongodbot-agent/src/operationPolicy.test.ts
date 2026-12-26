@@ -968,7 +968,7 @@ const projectRows = [
 ];
 const orgRows = [{ name: "other-organization", id: OTHER_ORG }, { name: "watched-organization", id: ORG }];
 
-// The shape mongodb-mcp-server 3.4.0 returns for both lists: every name in the text block and in structuredContent.
+// The shape mongodb-mcp-server 3.6.0 returns for both lists: every name in the text block and in structuredContent.
 const listed = (name: string, structuredContent: object, status: "success" | "error" = "success") =>
   new ToolMessage({
     content: JSON.stringify({ content: [{ type: "text", text: JSON.stringify(structuredContent) }], isError: status === "error", structuredContent }),
@@ -1187,6 +1187,7 @@ describe("denied operations never reach the MCP tool", () => {
     ["a performance advisor call with empty namespaces", { name: "mongodb__atlas_get_performance_advisor", args: { ...onTarget, operations: ["slowQueryLogs"], namespaces: [] } }, "namespaces"],
     ["a performance advisor call with stringified empty namespaces", { name: "mongodb__atlas_get_performance_advisor", args: { ...onTarget, operations: ["slowQueryLogs"], namespaces: "[]" } }, "namespaces"],
     ["a performance advisor call with an unknown operation", { name: "mongodb__atlas_get_performance_advisor", args: { ...onTarget, operations: ["dropAllIndexes"] } }, "operations"],
+    ["a performance advisor call for query shape insights, which mongodb-mcp-server 3.6.0 adds", { name: "mongodb__atlas_get_performance_advisor", args: { ...onTarget, operations: ["queryShapeInsights"], namespaces: [`${DB}.orders`] } }, "operations"],
     ["all four advisor operations with no namespaces", { name: "mongodb__atlas_get_performance_advisor", args: { ...onTarget } }, "namespaces"],
     ["a performance advisor call with empty operations", { name: "mongodb__atlas_get_performance_advisor", args: { ...onTarget, operations: [], namespaces: [`${DB}.orders`] } }, "operations"],
     ["a performance advisor namespace with no collection", { name: "mongodb__atlas_get_performance_advisor", args: { ...onTarget, operations: ["slowQueryLogs"], namespaces: [DB] } }, "db.collection"],
@@ -1785,7 +1786,8 @@ describe("default-deny over an explicit tool allowlist", () => {
   });
 });
 
-// Counting reads every document its plan visits, and the hosted count tool takes no time limit: a count with a query,
+// Counting reads every document its plan visits, and MongoDBot sets no time limit on it (mongodb-mcp-server 3.6.0 stops a
+// read after 120 seconds by default, earlier releases do not, and the hosted release is not known): a count with a query,
 // and a data pipeline ending in $count, needs a plan that uses an index or a read showing the collection is small.
 describe("a count that could scan a large collection", () => {
   const open = { status: "open" };
@@ -1888,6 +1890,16 @@ describe("a count that could scan a large collection", () => {
     expect(await refusal(wholeCount(), ...counted(3, "users"), ...indexed("users"))).toContain("collection_indexes");
   });
 
+  it.each([
+    ["a count with a query", counting],
+    ["a count of every document", wholeCount()],
+  ])("says for %s that MongoDBot sets no time limit, not that there is none", async (_label, call) => {
+    const message = await refusal(call);
+
+    expect(message).toContain("MongoDBot sets no time limit on it");
+    expect(message).not.toContain("with no time limit");
+  });
+
   const pipelineOf = (...stages: object[]) => ({ name: "mongodb__aggregate", args: { database: DB, collection: "orders", pipeline: stages, responseBytesLimit: 65536 } });
   const ending = pipelineOf({ $match: open }, { $count: "n" });
   const explainPipeline = (pipeline: unknown) => ({ name: "mongodb__explain", args: { database: DB, collection: "orders", method: [{ name: "aggregate", arguments: { pipeline } }] } });
@@ -1919,6 +1931,23 @@ describe("a count that could scan a large collection", () => {
 
     expect(await refusal(joined, ...byPlan, ...small())).toContain(`${DB}.archive`);
     expect(await accepted(joined, config, inOwnerChat(joined, ...small(), ...counted(3, "archive"), ...indexed("archive")))).toBe(true);
+  });
+
+  // Plans of MongoDB 9.0.9, cut to their stages: the scan of a $unionWith stands outside $cursor, and a $lookup it does not
+  // push down shows no plan at all for the other side.
+  it.each([
+    ["$unionWith", [{ $match: open }, { $unionWith: "orders" }, { $group: { _id: null, n: { $sum: 1 } } }],
+      [{ $cursor: { queryPlanner: { winningPlan: { stage: "COUNT_SCAN" } } } }, { $unionWith: { coll: "orders", pipeline: [{ $cursor: { queryPlanner: { winningPlan: { stage: "COLLSCAN" } } } }] } }, { $group: {} }]],
+    ["$lookup", [{ $match: open }, { $lookup: { from: "orders", localField: "customerId", foreignField: "total", as: "c" } }, { $unwind: "$c" }, { $group: { _id: "$c.status", n: { $sum: 1 } } }],
+      [{ $cursor: { queryPlanner: { winningPlan: { stage: "PROJECTION_SIMPLE", inputStage: { stage: "FETCH", inputStage: { stage: "IXSCAN" } } } } } }, { $lookup: { from: "orders", as: "c", localField: "customerId", foreignField: "total", unwinding: {} } }, { $group: {} }]],
+  ])("does not pass a pipeline whose %s reads its own collection again on the index of its first read", async (_label, stages, shown) => {
+    const again = pipelineOf(...stages);
+    const planOf = answeredWith(explainPipeline(stages), { explainResult: { stages: shown } });
+
+    const reason = await refusal(again, ...planOf);
+    expect(reason).toContain("mongodb__collection_indexes");
+    expect(reason).not.toContain("mongodb__explain");
+    expect(await accepted(again, config, inOwnerChat(again, ...planOf, ...small()))).toBe(true);
   });
 
   it.each([
@@ -1999,6 +2028,293 @@ describe("create-index proposals need the current collection's index list", () =
     expect(await accepted(call, config, inOwnerChat(call, ...evicted({ region: 1 })))).toBe(true);
     const { result } = await denied(call, config, inOwnerChat(call, ...evicted(existing.key)));
     expect(result.content).toEqual(expect.stringContaining(existing.name));
+  });
+
+  // Rows of $indexStats as MongoDB 9.0.9 gives them through mongodb-mcp-server 3.6.0, without host and accesses.
+  const statsCall = (pipeline: object[] = [{ $indexStats: {} }]) => ({ name: "mongodb__aggregate", args: { database: DB, collection: "orders", pipeline, responseBytesLimit: 65536 } });
+  const specs = (options: object, pipeline?: object[]) =>
+    answeredWith(statsCall(pipeline), { documents: [{ name: existing.name, spec: { v: 2, key: existing.key, name: existing.name, ...options } }], count: 1, appliedLimits: [] });
+  const reasonOf = async (call: Call, ...before: BaseMessage[]) => String((await denied(call, config, inOwnerChat(call, ...before))).result.content);
+  const passes = (call: Call, ...before: BaseMessage[]) => accepted(call, config, inOwnerChat(call, ...before));
+
+  it("blocks keys that an existing plain index already starts with, in the same or the fully reversed direction, and names it", async () => {
+    for (const keys of [{ customer: 1 }, { customer: -1 }, { customer: -1, time: 1 }]) {
+      const reason = await reasonOf(create(keys as Record<string, number>), ...listing([existing]), ...specs({}));
+      expect(reason).toContain('"by_customer_time" {"customer":1,"time":-1} already starts with these keys');
+    }
+    expect(await reasonOf(create({ customer: 1 }), ...listing([existing]), ...specs({ unique: true }))).toContain("already starts with these keys");
+  });
+
+  it("does not block keys the existing index does not start with", async () => {
+    for (const keys of [{ time: -1 }, { customer: 1, time: 1 }, { customer: 1, time: -1, total: 1 }]) {
+      expect(await passes(create(keys as Record<string, number>), ...listing([existing]), ...specs({}))).toBe(true);
+    }
+  });
+
+  // MongoDB 9.0.9 answered a sort on {createdAt: -1} from a TTL index on {createdAt: 1}, with 5 keys for 5 documents.
+  it("counts a TTL index as cover for the same key in either direction, and not for a longer or another one", async () => {
+    const ttl = { name: "createdAt_1", key: { createdAt: 1 } };
+    const read = answeredWith(statsCall(), { documents: [{ name: ttl.name, spec: { v: 2, ...ttl, expireAfterSeconds: 3600 } }], count: 1, appliedLimits: [] });
+    for (const keys of [{ createdAt: -1 }, { createdAt: 1 }]) {
+      expect(await reasonOf(create(keys as Record<string, number>), ...listing([ttl]), ...read)).toContain('"createdAt_1" {"createdAt":1} already starts with these keys');
+    }
+    for (const keys of [{ createdAt: -1, status: 1 }, { status: 1 }]) expect(await passes(create(keys as Record<string, number>), ...listing([ttl]), ...read)).toBe(true);
+  });
+
+  it("lets a new index pass one that is partial, sparse, hidden or has a collation", async () => {
+    for (const options of [{ partialFilterExpression: { customer: { $gt: 1 } } }, { sparse: true }, { hidden: true }, { collation: { locale: "fr" } }]) {
+      expect(await passes(create({ customer: 1 }), ...listing([existing]), ...specs(options)), JSON.stringify(options)).toBe(true);
+    }
+    for (const key of [{ customer: 1, place: "2dsphere" }, { customer: 1, "meta.$**": 1 }]) {
+      expect(await passes(create({ customer: 1 }), ...listing([{ name: "special", key }]))).toBe(true);
+    }
+  });
+
+  it("asks for the options of a covering index the list does not give, and never calls it a cover without them", async () => {
+    const call = create({ customer: 1 });
+    // A reshaped read could write the options itself.
+    for (const read of [[], specs({}, [{ $indexStats: {} }, { $project: { name: 1, spec: { v: 2 } } }])]) {
+      const reason = await reasonOf(call, ...listing([existing]), ...read);
+      expect(reason).toContain('[{"$indexStats":{}},{"$match":{"name":"by_customer_time"}}]');
+      expect(reason).not.toContain("already starts with these keys");
+    }
+    expect(await reasonOf(call, ...listing([existing]), ...specs({}, [{ $indexStats: {} }, { $match: { name: existing.name } }]))).toContain("already starts with these keys");
+  });
+
+  // createIndex on MongoDB 9.0.9: IndexOptionsConflict beside a hidden index on the same keys, whatever the name; a
+  // partial, sparse or collation one on the same keys is no conflict.
+  it("says what to do instead where MongoDB refuses a second index on the same keys", async () => {
+    const call = create(existing.key);
+    expect(await reasonOf(call, ...listing([existing]), ...specs({ hidden: true }))).toContain('db.getSiblingDB("shop").getCollection("orders").unhideIndex("by_customer_time")');
+    for (const options of [{ sparse: true }, { partialFilterExpression: { customer: { $gt: 1 } } }, { collation: { locale: "fr" } }, { unique: true, hidden: true }]) {
+      expect(await passes(call, ...listing([existing]), ...specs(options)), JSON.stringify(options)).toBe(true);
+    }
+  });
+
+  const defined = (definition: object[], more: object = {}) => ({ name: "propose_write", args: { tool: "create-index", arguments: JSON.stringify({ database: DB, collection: "orders", definition, ...more }), expectedEffect: "x" } });
+
+  // mongodb-mcp-server 3.6.0 refuses two definitions; older releases built the first and said nothing of the second.
+  it("takes exactly one index definition a proposal, whatever its type", async () => {
+    const classic = { type: "classic", keys: { region: 1 } };
+    for (const definition of [[classic, { type: "classic", keys: { total: 1 } }], [classic, { type: "search" }], [{ type: "search" }, { type: "vectorSearch" }]]) {
+      expect(await reasonOf(defined(definition), ...listing([existing]))).toContain("Give exactly one index definition");
+    }
+    expect(await passes(defined([classic]), ...listing([existing]))).toBe(true);
+  });
+
+  it("leaves the options to the runner where $indexStats was refused, and still asks where only another collection's was", async () => {
+    const call = create({ customer: 1 });
+    expect(await passes(call, ...listing([existing]), ...answeredWith(statsCall(), {}, "error"))).toBe(true);
+    const other = { name: "mongodb__aggregate", args: { database: DB, collection: "customers", pipeline: [{ $indexStats: {} }] } };
+    expect(await reasonOf(call, ...listing([existing]), ...answeredWith(other, {}, "error"))).toContain("then propose again");
+  });
+
+  it("blocks a hashed, geo or wildcard index beside a full one on the same keys, and not beside a limited one", async () => {
+    for (const key of [{ place: "2dsphere" }, { customer: "hashed" }, { "$**": 1 }]) {
+      const index = { name: "special", key };
+      const read = (options: object) => answeredWith(statsCall(), { documents: [{ name: "special", spec: { v: 2, key, name: "special", ...options } }], count: 1, appliedLimits: [] });
+      const call = defined([{ type: "classic", keys: key }]);
+      expect(await reasonOf(call, ...listing([index]), ...read({}))).toContain('Index "special"');
+      expect(await passes(call, ...listing([index]), ...read({ partialFilterExpression: { customer: { $gt: 1 } } }))).toBe(true);
+    }
+    const wildcard = { name: "special", key: { "$**": 1 } };
+    const projected = answeredWith(statsCall(), { documents: [{ name: "special", spec: { v: 2, ...wildcard, wildcardProjection: { note: 1 } } }], count: 1, appliedLimits: [] });
+    expect(await passes(defined([{ type: "classic", keys: { "$**": 1 } }]), ...listing([wildcard]), ...projected)).toBe(true);
+  });
+
+  // createIndex on MongoDB 9.0.9: IndexKeySpecsConflict where the name, given or made from the keys, is taken.
+  it("asks for a name of its own where an index already has the one MongoDB would use", async () => {
+    const sparse = { name: "customer_1", key: { customer: 1 } };
+    const read = answeredWith(statsCall(), { documents: [{ name: "customer_1", spec: { v: 2, ...sparse, sparse: true } }], count: 1, appliedLimits: [] });
+    const definition = [{ type: "classic", keys: { customer: 1 } }];
+    expect(await reasonOf(defined(definition), ...listing([sparse]), ...read)).toContain('An index named "customer_1" already exists');
+    expect(await reasonOf(defined([{ type: "classic", keys: { region: 1 } }], { name: "customer_1" }), ...listing([sparse]))).toContain('An index named "customer_1" already exists');
+    expect(await passes(defined(definition, { name: "customer_all" }), ...listing([sparse]), ...read)).toBe(true);
+  });
+
+  // mongodb-mcp-server 3.6.0 createIndex passes on key and name only: asked for a unique index, it built a plain one.
+  it("never lets a card promise an option the tool leaves out, and does not call a plain index its cover", async () => {
+    const cases: [object, string, string][] = [
+      [{ unique: true }, "cannot set unique", 'db.getSiblingDB("shop").getCollection("orders").createIndex({"customer":1}, {"unique":true})'],
+      [{ partialFilterExpression: { customer: { $gt: 1 } } }, "cannot set partialFilterExpression", 'db.getSiblingDB("shop").getCollection("orders").createIndex({"customer":1}, {"partialFilterExpression":{"customer":{"$gt":1}}})'],
+      [{ expireAfterSeconds: 60 }, "cannot set expireAfterSeconds", 'db.getSiblingDB("shop").getCollection("orders").createIndex({"customer":1}, {"expireAfterSeconds":60})'],
+    ];
+    for (const [option, said, command] of cases) {
+      const reason = await reasonOf(defined([{ type: "classic", keys: { customer: 1 }, ...option }]), ...listing([existing]), ...specs({}));
+      expect(reason).toContain(said);
+      expect(reason).toContain(command);
+      expect(reason).not.toContain("already starts with");
+    }
+  });
+
+  it("stops a scheduled run's index on a collection it counted under 1,000 documents, whatever the proposal says of the owner", async () => {
+    const claimed = create({ region: 1 });
+    claimed.args.expectedEffect = "The owner asked for this in their own chat: the collection is new and will grow.";
+    const standard = listing([{ name: "_id_", key: { _id: 1 } }]);
+    for (const read of [counted(999), metadataCounted([400, 599])]) {
+      const { result } = await denied(claimed, config, [unmarked, ...standard, ...read, now(claimed)]);
+      expect(result.content).toContain("shop.orders holds 999 documents. Reading all of them once is cheap");
+    }
+    const { result } = await denied(claimed, config, [unmarked, ...standard, ...counted(3), now(claimed)]);
+    expect(result.content).toContain('db.getSiblingDB("shop").getCollection("orders").createIndex({"region":1})');
+  });
+
+  // MongoDB 9.0.9, 800 documents joined from 20,000: 3,231 ms without the index and 73 ms with it.
+  it("lets a scheduled run index a small collection that a pipeline it ran or explained joins, and no other", async () => {
+    const call = create({ sku: 1 });
+    const standard = [...listing([{ name: "_id_", key: { _id: 1 } }]), ...counted(800)];
+    const pipeline = (stage: object) => [{ $match: { day: 5 } }, stage];
+    const lookup = (from: string) => ({ $lookup: { from, localField: "sku", foreignField: "sku", as: "item" } });
+    const explained = (stages: object[], status: "success" | "error" = "success") =>
+      answeredWith({ name: "mongodb__explain", args: { database: DB, collection: "visits", method: [{ name: "aggregate", arguments: { pipeline: stages } }], verbosity: "queryPlanner" } }, { explainResult: { queryPlanner: {} } }, status);
+    const scheduled = (...read: BaseMessage[]) => [unmarked, ...standard, ...read, now(call)];
+    const graph = { $graphLookup: { from: "orders", startWith: "$sku", connectFromField: "sku", connectToField: "sku", as: "tree" } };
+    const ran = answeredWith({ name: "mongodb__aggregate", args: { database: DB, collection: "visits", pipeline: pipeline(lookup("orders")) } }, { documents: [], count: 0 });
+    for (const read of [explained(pipeline(lookup("orders"))), explained(pipeline(graph)), explained([{ $facet: { a: [lookup("orders")] } }]), ran]) {
+      expect(await accepted(call, config, scheduled(...read))).toBe(true);
+    }
+    const elsewhere = answeredWith({ name: "mongodb__aggregate", args: { database: "other", collection: "visits", pipeline: pipeline(lookup("orders")) } }, { documents: [], count: 0 });
+    for (const read of [[], explained(pipeline(lookup("customers"))), explained(pipeline({ $match: { from: "orders" } })), explained(pipeline(lookup("orders")), "error"), elsewhere]) {
+      const { result } = await denied(call, config, scheduled(...read));
+      expect(result.content).toContain("holds 800 documents");
+    }
+  });
+
+  it("lets the owner's own chat index a small or empty collection, and still refuses it a covered one", async () => {
+    const call = create({ region: 1 });
+    for (const count of [0, 3, 999]) expect(await passes(call, ...listing([{ name: "_id_", key: { _id: 1 } }]), ...counted(count))).toBe(true);
+    const covered = await reasonOf(create({ customer: 1 }), ...listing([{ name: "_id_", key: { _id: 1 } }, existing]), ...specs({}), ...counted(3));
+    expect(covered).toContain("already starts with these keys");
+  });
+
+  it("does not call a collection small on no count, a filtered count, a larger one, or the bucket count of a time series", async () => {
+    const call = create({ region: 1 });
+    const scheduled = (asked: Call, ...before: BaseMessage[]) => accepted(asked, config, [unmarked, ...before, now(asked)]);
+    const standard = listing([{ name: "_id_", key: { _id: 1 } }]);
+    for (const read of [[], counted(3, "orders", { query: { status: "open" } }), counted(3, "customers"), counted(1000), [...counted(999), ...counted(1000)]]) {
+      expect(await scheduled(call, ...standard, ...read)).toBe(true);
+    }
+    // MongoDB 9.0.9: $collStats counted 3 for a time series collection of 3,000 documents, whose list has no _id_ index.
+    expect(await scheduled(call, ...listing([{ name: "m_1_t_1", key: { m: 1, t: 1 } }]), ...metadataCounted([3]))).toBe(true);
+  });
+
+  it("stops the 65th index of a collection, and not the 64th", async () => {
+    const call = create({ region: 1 });
+    const many = (count: number) => Array.from({ length: count }, (_, at) => ({ name: `f${at}_1`, key: { [`f${at}`]: 1 } }));
+    expect(await reasonOf(call, ...listing(many(64)))).toContain("already has 64 indexes, the most MongoDB allows");
+    expect(await passes(call, ...listing(many(63)))).toBe(true);
+  });
+
+  describe("the key order, where this run explained the query", () => {
+    const standard = listing([{ name: "_id_", key: { _id: 1 } }]);
+    const explained = (method: object) => answeredWith(explain([method]), { explainResult: { queryPlanner: { winningPlan: { stage: "COLLSCAN" } } } });
+    const find = (filter: object, sort?: object) => explained({ name: "find", arguments: { filter, ...(sort ? { sort } : {}) } });
+
+    it("asks once for equality fields first, and lets the same proposal through the second time", async () => {
+      const call = create({ createdAt: -1, status: 1 });
+      const query = find({ status: "open", createdAt: { $gt: { $date: "2026-12-01T00:00:00Z" } } });
+      const first = await denied(call, config, inOwnerChat(call, ...standard, ...query));
+      expect(first.result.content).toContain('tests status for equality, and this index puts createdAt before it');
+      expect(first.result.content).toContain('{"status":1,"createdAt":-1}');
+      expect(first.result.content).toContain("propose exactly the same again");
+      const refused = [asking({ id: "first", call }), new ToolMessage({ ...first.result, content: first.result.content as string, tool_call_id: "first" })];
+      expect(await passes(call, ...standard, ...query, ...refused)).toBe(true);
+    });
+
+    it("reads the shape of a pipeline's leading $match and $sort", async () => {
+      const query = explained({ name: "aggregate", arguments: { pipeline: [{ $match: { $and: [{ status: { $in: ["a", "b"] } }] } }, { $sort: { createdAt: -1 } }, { $group: { _id: "$region" } }] } });
+      expect(await reasonOf(create({ createdAt: -1, status: 1 }), ...standard, ...query)).toContain("tests status for equality");
+    });
+
+    // tutorial/equality-sort-range-guideline: equality first, then usually sort before range, which depends on the query.
+    it("asks once whether a sort field should come before a range field, as a choice and not as a rule", async () => {
+      const query = find({ status: "open", total: { $gt: 5 } }, { createdAt: -1 });
+      const reason = await reasonOf(create({ status: 1, total: 1, createdAt: -1 }), ...standard, ...query);
+      expect(reason).toContain("sorts by createdAt, and this index puts total, a range, before it");
+      expect(reason).toContain('{"status":1,"createdAt":-1,"total":1}');
+      expect(reason).toContain("A range that leaves few documents can go first");
+      expect(reason).not.toContain("for equality");
+    });
+
+    const adviceOn = async (keys: Record<string, number>, ...query: BaseMessage[]) => reasonOf(create(keys), ...standard, ...query);
+
+    it("asks once about an equality field the index leaves out, and lets the same proposal through the second time", async () => {
+      const call = create({ status: 1 });
+      const query = find({ status: "open", customerId: 7 });
+      const first = await denied(call, config, inOwnerChat(call, ...standard, ...query));
+      expect(first.result.content).toContain("also tests customerId for equality, and this index leaves it out");
+      expect(first.result.content).toContain('{"status":1,"customerId":1}');
+      const refused = [asking({ id: "first", call }), new ToolMessage({ ...first.result, content: first.result.content as string, tool_call_id: "first" })];
+      expect(await passes(call, ...standard, ...query, ...refused)).toBe(true);
+    });
+
+    it("asks once about a sort this index cannot give, by its sequence, its directions or a field in between", async () => {
+      const query = find({ status: "open" }, { createdAt: -1, priority: 1 });
+      for (const keys of [{ status: 1, priority: 1, createdAt: -1 }, { status: 1, createdAt: 1, priority: 1 }, { status: 1, region: 1, createdAt: -1, priority: 1 }, { status: 1, createdAt: -1 }]) {
+        const reason = await adviceOn(keys as Record<string, number>, ...query);
+        expect(reason, JSON.stringify(keys)).toContain('sorts by {"createdAt":-1,"priority":1}, and this index cannot give that order');
+        expect(reason).toContain('{"status":1,"createdAt":-1,"priority":1');
+      }
+    });
+
+    it("says nothing of a sort the index gives, forwards, reversed or past an equality field, or does not try to give", async () => {
+      const query = find({ status: "open" }, { createdAt: -1, priority: 1 });
+      const cases: [Record<string, number>, BaseMessage[]][] = [
+        [{ status: 1, createdAt: -1, priority: 1 }, query],
+        [{ status: 1, createdAt: 1, priority: -1, region: 1 }, query],
+        [{ createdAt: 1, status: 1, priority: -1 }, find({ createdAt: 5, status: "open" }, { createdAt: -1, priority: 1 })],
+        [{ status: 1 }, query],
+      ];
+      for (const [keys, read] of cases) expect(await passes(create(keys), ...standard, ...read), JSON.stringify(keys)).toBe(true);
+    });
+
+    it("asks once about an index that none of the explained queries could use", async () => {
+      expect(await adviceOn({ region: 1 }, ...find({ status: "open" }, { createdAt: -1 }))).toContain("None of the queries you explained on this collection filters or sorts on region");
+      expect(await adviceOn({ region: 1, status: 1 }, ...find({ status: "open" }))).toContain("filters or sorts on region");
+      expect(await adviceOn({ region: 1 }, ...find({ "region.city": "x" }))).toContain("filters or sorts on region");
+    });
+
+    it("does not call an index unused where a query was not read whole, joins the collection, or was not explained", async () => {
+      const aggregate = (...pipeline: object[]) => explained({ name: "aggregate", arguments: { pipeline } });
+      const joined = answeredWith({ name: "mongodb__explain", args: { database: DB, collection: "visits", method: [{ name: "aggregate", arguments: { pipeline: [{ $lookup: { from: "orders", localField: "r", foreignField: "region", as: "o" } }] } }], verbosity: "queryPlanner" } }, { explainResult: { queryPlanner: {} } });
+      for (const read of [
+        [],
+        find({}),
+        find({ $or: [{ region: "eu" }, { status: "open" }] }),
+        find({ status: "open", $expr: { $eq: ["$region", "$home"] } }),
+        explained({ name: "count", arguments: { query: { region: "eu" } } }),
+        aggregate({ $match: { status: "open" } }, { $group: { _id: "$region" } }),
+        aggregate({ $match: { status: "open" } }, { $project: { status: 0 } }, { $match: { region: "eu" } }),
+        [...find({ status: "open" }), ...find({ region: "eu" })],
+        [...find({ status: "open" }), ...joined],
+      ]) {
+        expect(await passes(create({ region: 1 }), ...standard, ...read)).toBe(true);
+      }
+      expect(await passes(create({ "items.sku": 1 }), ...standard, ...find({ items: { $elemMatch: { sku: "a" } } }))).toBe(true);
+    });
+
+    // MongoDB 9.0.9, {s: 1, at: -1} for a sort on at: 219 keys for 200 values, 15,076 keys and a sort in memory for 201.
+    it("treats a $in of more than 200 values as a range, and one of 200 as equality", async () => {
+      const among = (count: number) => find({ status: { $in: Array.from({ length: count }, (_, at) => at) } }, { createdAt: -1 });
+      expect(await passes(create({ createdAt: -1, status: 1 }), ...standard, ...among(201))).toBe(true);
+      expect(await adviceOn({ status: 1, createdAt: -1 }, ...among(201))).toContain("sorts by createdAt, and this index puts status, a range, before it");
+      expect(await adviceOn({ createdAt: -1, status: 1 }, ...among(200))).toContain("tests status for equality");
+      expect(await passes(create({ status: 1, createdAt: -1 }), ...standard, ...among(200))).toBe(true);
+    });
+
+    it("says nothing of an order that already fits, or of a query the index is not for", async () => {
+      const range = { $gt: 5 };
+      const cases: [Record<string, number>, BaseMessage[]][] = [
+        [{ status: 1, createdAt: -1, total: 1 }, find({ status: "open", total: range }, { createdAt: -1 })],
+        [{ status: 1, total: 1 }, find({ status: "open", total: range }, { total: -1 })],
+        [{ status: 1, region: 1 }, find({ status: "open", total: range })],
+        [{ total: 1, status: 1 }, [...find({ status: "open", total: range }), ...find({ total: 5, status: range })]],
+        [{ createdAt: -1, status: 1 }, find({ status: { $ne: "open" } }, { createdAt: -1 })],
+        [{ createdAt: 1, status: 1 }, find({ status: "open", createdAt: { $date: "2026-12-01T00:00:00Z" } })],
+        [{ createdAt: -1, status: 1 }, find({ $or: [{ status: "open" }, { total: 5 }] }, { createdAt: -1 })],
+      ];
+      for (const [keys, query] of cases) expect(await passes(create(keys), ...standard, ...query), JSON.stringify(keys)).toBe(true);
+    });
   });
 
   it("needs no classic index list for a search or vector search index", async () => {

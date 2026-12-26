@@ -149,9 +149,11 @@ test("the wrapper exports an async function and requires its modules inside the 
 });
 
 test("one minute run reads the stored execution id through the pinned endpoint, queues the result and delivers it", async () => {
-  const w = load({ seed: { work: [row()] }, executions: { "exec-a1": COMPLETED } });
+  const payload = { kind: "alert_delta", alerts: [{ id: "al1", eventTypeName: "OUTSIDE_METRIC_THRESHOLD", metricName: "CONNECTIONS", clusterName: "cluster1" }] };
+  const w = load({ seed: { work: [row({ payload })] }, executions: { "exec-a1": COMPLETED } });
   const out = await w.fn();
   assert.strictEqual(out.reconcile.succeeded, 1);
+  assert.deepStrictEqual(w.collections.incidents.docs.map((doc) => [doc._id, doc.cause.text, doc.cause.inferred]), [["alert:OUTSIDE_METRIC_THRESHOLD:CONNECTIONS:cluster1", "Scans rose.", false]]);
   assert.strictEqual(w.calls.https.length, 1);
   const request = w.calls.https[0];
   assert.strictEqual(request.hostname, "agentengine.mongodb.com");

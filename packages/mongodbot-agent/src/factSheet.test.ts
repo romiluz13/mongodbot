@@ -155,9 +155,9 @@ describe("deployment_facts: the sheet", () => {
 
     expect(sections(sheet).map(([header]) => header.slice(3).split(" | ")[0])).toEqual([
       "Findings: 1 open, 1 acknowledged, 1 snoozed",
-      "Blind spots",
       "Vitals",
       "Backup and node checks",
+      "Blind spots",
       "Atlas events, last 7 days",
       "Pending write proposals",
       "Cluster",
@@ -178,6 +178,19 @@ describe("deployment_facts: the sheet", () => {
     expect(await sheetOf(stored)).not.toContain("Index follow-ups");
     stored.gateState!.push({ _id: "facts:follow_ups", at: at("2026-12-02T08:32:00Z"), lines: ["shopdb.orders {a: 1}: 40 slow queries in the 24 h before, 2 in the 24 h after"], more: 0 });
     expect(section(await sheetOf(stored), "Index follow-ups").body).toBe("- shopdb.orders {a: 1}: 40 slow queries in the 24 h before, 2 in the 24 h after");
+  });
+
+  it("shows the owner's workload card only while there is one", async () => {
+    const stored = data();
+    expect(await sheetOf(stored)).not.toContain("workload");
+    const card = { _id: "facts:workload", at: at("2026-12-02T20:02:00Z"), lines: ["critical collections: orders"], more: 0 };
+    stored.gateState!.push(card);
+    expect(section(await sheetOf(stored), "Owner's workload")).toEqual({
+      header: "## Owner's workload (context, makes nothing less severe) | section read 2026-12-02 22:02 Israel time | every 30 min",
+      body: "- critical collections: orders",
+    });
+    card.lines = [];
+    expect(await sheetOf(stored)).not.toContain("workload");
   });
 
   it("shows what the weekly update holds only once it has run", async () => {
@@ -241,11 +254,11 @@ describe("deployment_facts: the sheet", () => {
     expect(section(sheet, "Blind spots").body).toBe("- Database auditing: left unread because it needs the Project Owner role.");
     expect(section(sheet, "Vitals").body.split("\n")).toEqual([
       "- tier M30",
-      "- memory 60.6%",
-      "- projected memory at M20 104.2%",
+      "- memory 60.6%, 4 h average",
+      "- projected memory at M20 104.2%, 4 h average",
       "- connections 162 of 3000 per node",
       "- disk 52.9% full",
-      "- CPU 7.5%",
+      "- CPU 7.5%, 4 h average",
       "- query targeting 12 index keys, 8 documents scanned per returned",
       "- replication lag 0 s",
       "- oplog window 112.5 h",
@@ -260,6 +273,18 @@ describe("deployment_facts: the sheet", () => {
     expect(section(sheet, "Pending write proposals").body).toBe(
       "- w-1a2b3c awaiting_approval create-index on shopdb (proposed 2026-12-02 20:00 Israel time)",
     );
+  });
+
+  it("puts the vitals and checks with something wrong before the quiet ones", async () => {
+    const stored = data({ findings: [finding("vitals:shopcluster:cache_fill", "warn", "open", "cache"), finding("vitals:shopcluster:disk", "warn", "acknowledged", "disk"), finding("vitals:shopcluster:connections", "warn", "resolved", "connections")] });
+    stored.gateState = stored.gateState.map((doc) => (doc["_id"] === "checks" ? { ...doc, hosts: { at: at("2026-12-02T20:02:00Z"), items: [] } } : doc));
+    const sheet = await sheetOf(stored);
+
+    expect(section(sheet, "Vitals").body.split("\n").slice(0, 4)).toEqual(["- disk 52.9% full", "- WiredTiger cache 36.3% full", "- tier M30", "- memory 60.6%, 4 h average"]);
+    expect(section(sheet, "Backup and node checks").body.split("\n")).toEqual([
+      "- hosts: nothing passed at the last check: it failed or found a problem (see findings and blind spots)",
+      "(+1 more not shown)",
+    ]);
   });
 
   it("lists a card whose review failed among the pending ones, since it still waits for the owner", async () => {
@@ -316,7 +341,7 @@ describe("deployment_facts: the character cap", () => {
     const sheet = await sheetOf(crowded());
 
     expect(sheet.length).toBeLessThanOrEqual(SHEET_LIMIT);
-    expect(SHEET_LIMIT).toBe(5200);
+    expect(SHEET_LIMIT).toBe(5400);
     expect(sections(sheet)).toHaveLength(16);
     const shown = section(sheet, "Findings").body.split("\n").filter((line) => line.startsWith("- "));
     expect(shown.length).toBeGreaterThanOrEqual(3);
@@ -333,18 +358,29 @@ describe("deployment_facts: the character cap", () => {
     expect(section(sheet, "Blind spots").header).toContain("read 2026-12-02 22:05 Israel time by the gate (every 5 min)");
   });
 
+  it("keeps the owner's workload card beside more findings than fit, within the cap", async () => {
+    const busy = crowded();
+    busy.gateState = [...busy.gateState, { _id: "facts:workload", at: at("2026-12-02T20:02:00Z"), lines: Array.from({ length: 12 }, (_, index) => `batch window job-${index}: every day 02:00 to 03:00 UTC`), more: 0 }];
+    const sheet = await sheetOf(busy);
+
+    expect(sheet.length).toBeLessThanOrEqual(SHEET_LIMIT);
+    expect(section(sheet, "Owner's workload").body).toMatch(/^- batch window job-0: every day 02:00 to 03:00 UTC\n[^]*\n\(\+5 more not shown\)$/);
+    expect(section(sheet, "Findings").body.split("\n").filter((line) => line.startsWith("- ")).length).toBeGreaterThanOrEqual(4);
+  });
+
   it("keeps every header and some findings when every section is full under a long zone label", async () => {
     const full = crowded();
     const lines = Array.from({ length: 60 }, (_, index) => `line ${index} ${"l".repeat(190)}`);
     full.gateState = [
       ...full.gateState,
-      ...["vitals", "access_list", "db_users", "data_size", "disk_forecast", "slow_query", "query_shapes", "namespace_latency", "alert_configs", "backups"].map((detector) => ({ _id: `facts:${detector}`, at: at("2026-12-02T04:45:00Z"), lines, more: 100 })),
+      ...["vitals", "access_list", "db_users", "data_size", "disk_forecast", "slow_query", "query_shapes", "namespace_latency", "alert_configs", "backups", "workload"].map((detector) => ({ _id: `facts:${detector}`, at: at("2026-12-02T04:45:00Z"), lines, more: 100 })),
       { _id: "vitals-day:2026-11-25", at: at("2026-11-25T21:32:00Z"), tier: "M300", memoryPercent: 55.1, connections: 128000 },
     ];
     const sheet = await sheetOf(full, { owner: resolveOwner({ ownerName: "Dana", timeZone: "Asia/Jerusalem", timeZoneLabel: "Asia/Jerusalem" }) });
 
     expect(sheet.length).toBeLessThanOrEqual(SHEET_LIMIT);
-    expect(sections(sheet)).toHaveLength(16);
+    expect(sections(sheet)).toHaveLength(17);
+    expect(section(sheet, "Owner's workload").body).toBe("- not shown, for lack of room");
     expect(section(sheet, "Findings").body.split("\n").filter((line) => line.startsWith("- ")).length).toBeGreaterThanOrEqual(1);
     for (const [, body] of sections(sheet)) expect(body.length).toBeGreaterThan(0);
   });
@@ -427,11 +463,11 @@ describe("deployment_facts: what the watch kept", () => {
       body: "- MongoDB 8.0.12, tier M30 on GCP\n- disk 40 GB per node, 52.9% full on the fullest node",
     });
     expect(section(sheet, "IP access list")).toEqual({
-      header: "## IP access list | section read 2026-12-02 06:45 Israel time | daily",
+      header: "## IP access list | section read 2026-12-02 06:45 Israel time | daily read, up to 24 h old",
       body: "- 2 entries, 1 open to any address\n- 0.0.0.0/0 open to any address",
     });
     expect(section(sheet, "Database users").body).toContain("- shop-app@admin: readWrite@shopdb");
-    expect(section(sheet, "Database sizes").header).toBe("## Database sizes | section read 2026-12-01 06:45 Israel time | daily");
+    expect(section(sheet, "Database sizes").header).toBe("## Database sizes | section read 2026-12-01 06:45 Israel time | daily read, more than 24 h old");
     expect(section(sheet, "Database sizes").body).toContain("- shopdb: 325,902 objects, indexes 161.8 MiB");
     expect(section(sheet, "Slow query shapes").body).toContain("- shopdb.shop_exports find: 2 times, total 0.8 s");
   });
@@ -449,11 +485,11 @@ describe("deployment_facts: what the watch kept", () => {
       }),
     );
 
-    expect(section(sheet, "Query shapes").header).toBe("## Query shapes | section read 2026-12-02 06:45 Israel time | daily");
+    expect(section(sheet, "Query shapes").header).toBe("## Query shapes | section read 2026-12-02 06:45 Israel time | daily read, up to 24 h old");
     expect(section(sheet, "Query shapes").body).toContain("- shopdb.orders find: 900 runs");
-    expect(section(sheet, "Namespace latency").header).toBe("## Namespace latency | section read 2026-12-02 06:45 Israel time | daily");
+    expect(section(sheet, "Namespace latency").header).toBe("## Namespace latency | section read 2026-12-02 06:45 Israel time | daily read, up to 24 h old");
     expect(section(sheet, "Namespace latency").body).toContain("- shopdb.payments: p95 912.0 ms, average 45.8 ms, 14.25 ops/s");
-    expect(section(sheet, "Alert settings")).toEqual({ header: "## Alert settings | section read 2026-12-02 06:45 Israel time | daily", body: "- Alert settings: 61 configured, 58 enabled, 0 enabled without a notification target." });
+    expect(section(sheet, "Alert settings")).toEqual({ header: "## Alert settings | section read 2026-12-02 06:45 Israel time | daily read, up to 24 h old", body: "- Alert settings: 61 configured, 58 enabled, 0 enabled without a notification target." });
     expect(section(sheet, "Backup snapshots")).toEqual({ header: "## Backup snapshots | section read 2026-12-02 22:02 Israel time | every 30 min", body: "- Newest backup snapshot: 2026-12-02 19:00 Israel time, status completed, scheduled [hourly], replicaSet." });
   });
 
@@ -500,11 +536,11 @@ describe("deployment_facts: what the watch kept", () => {
 
     expect(section(sheet, "Vitals").body.split("\n")).toEqual([
       "- tier M30 (was M20)",
-      "- memory 60.6% (was 55.1%)",
-      "- projected memory at M20 104.2% (was 98%)",
+      "- memory 60.6%, 4 h average (was 55.1%)",
+      "- projected memory at M20 104.2%, 4 h average (was 98%)",
       "- connections 162 of 3000 per node (was 140)",
       "- disk 52.9% full (was 48%)",
-      "- CPU 7.5% (was 6%)",
+      "- CPU 7.5%, 4 h average (was 6%)",
       "- query targeting 12 index keys, 8 documents scanned per returned (was 11, 7)",
       "- replication lag 0 s (was 0 s)",
       "- oplog window 112.5 h (was 120 h)",
@@ -548,7 +584,8 @@ describe("what_changed", () => {
     ],
     write_approvals: [
       { _id: "w-1", status: "executed", tool: "create-index", target: { database: "shopdb" }, arguments: { collection: "orders" }, expectedEffect: "MODEL WORDS", decidedAt: at("2026-12-02T13:00:00Z") },
-      { _id: "w-2", status: "rejected", tool: "drop-index", target: { database: "shopdb" }, decidedAt: at("2026-12-02T13:30:00Z") },
+      { _id: "w-2", status: "rejected", tool: "create-index", target: { database: "shopdb" }, arguments: { collection: "orders", definition: [{ keys: { status: 1, createdAt: -1 }, partialFilterExpression: { email: "someone@example.com" } }] }, decidedAt: at("2026-12-02T13:30:00Z") },
+      { _id: "w-4", status: "rejected", tool: "drop-index", target: { database: "shopdb" }, arguments: { collection: "orders", indexName: "status_1" }, decidedAt: at("2026-12-02T13:40:00Z") },
       { _id: "w-3", status: "executed", tool: "drop-index", target: { database: "shopdb" }, decidedAt: at("2026-12-01T13:30:00Z") },
     ],
     maintenance_runs: [{ _id: "m", outcome: "green", applied: true, finished: at("2026-12-02T11:00:00Z") }, { _id: "none", outcome: "green", applied: false, finished: at("2026-12-02T10:00:00Z") }],
@@ -561,10 +598,18 @@ describe("what_changed", () => {
       { at: "2026-12-02 13:00 Israel time", what: "MongoDBot's update of its own software: green" },
       { at: "2026-12-02 14:00 Israel time", what: "finding resolved (critical): shopcluster connections 95%; now connections 5% of the 3000 per-node maximum" },
       { at: "2026-12-02 15:00 Israel time", what: "approved change create-index on shopdb.orders: executed" },
+      { at: "2026-12-02 15:30 Israel time", what: "proposed change create-index on shopdb.orders (status 1, createdAt -1): declined by Dana, so it did not run" },
+      { at: "2026-12-02 15:40 Israel time", what: "proposed change drop-index on shopdb.orders (status_1): declined by Dana, so it did not run" },
       { at: "2026-12-02 16:00 Israel time", what: "Atlas event: PRIMARY_ELECTED on shopcluster: 1 event" },
       { at: "2026-12-02 17:00 Israel time", what: "finding opened (warn): shopcluster disk 84% full" },
     ]);
     expect(note).toContain("order in time is not a cause");
+  });
+
+  it("never says the owner declined a card that MongoDBot refused itself, or that still waits", async () => {
+    const card = (status: string) => ({ _id: `w-${status}`, status, tool: "drop-index", target: { database: "shopdb" }, decidedAt: at("2026-12-02T13:30:00Z") });
+
+    expect(await changedOf({ findings: [], maintenance_runs: [], write_approvals: ["refused", "unconfirmed", "awaiting_approval"].map(card) })).toMatchObject({ found: false });
   });
 
   it("answers for the hours asked, says when nothing changed, and never lets a stored text start a line", async () => {

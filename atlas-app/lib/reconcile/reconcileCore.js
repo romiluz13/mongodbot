@@ -289,6 +289,17 @@ async function succeedLive(deps, row, record, summary, at) {
   if (moved.matchedCount !== 1) return lostRace(deps, row, { doneField: "reconcileDone" }, { status: "completed", result: record.result }, summary, at);
   summary.succeeded += 1;
   if (!row.checkup) await queueResult(deps, row, record.result, at);
+  await remember(deps, row, record.result, summary, at);
+}
+
+// The answer is already on its way to the owner; what later runs may learn from it can fail without holding it.
+async function remember(deps, row, result, summary, at) {
+  if (!deps.rememberResult) return;
+  try {
+    await deps.rememberResult(row, result, at);
+  } catch (err) {
+    summary.errors.push({ workId: row._id, message: "result not remembered: " + String(err && err.message).slice(0, 150) });
+  }
 }
 
 // The row changed between the read and the update. If a concurrent run already settled it there is nothing to do; otherwise the outcome is inspect-only.

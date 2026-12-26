@@ -416,7 +416,7 @@ test("double: a batch that fails stops the run, says how far it came, and no pre
     const card = await ctx.reviewed();
     const answer = await ctx.gate.approve("w-1", card.digest);
     assert.strictEqual(answer.view.status, "failed");
-    assert.match(answer.view.result, /1 of 3 batches ran \(1000 of 2500 documents\).*batch 2 may or may not have run.*the rest did not.*nothing is retried/s);
+    assert.match(answer.view.result, /1 of 3 batches ran \(1000 of 2500 documents\).*batch 2 may have run in full, in part or not at all.*the rest did not.*nothing is retried/s);
     assert.strictEqual(ctx.writer.log.writes.length, 2);
     await pressedAgain(ctx, card.digest);
   }
@@ -467,7 +467,7 @@ test("bound: after a restart during a run the card says how many batches ran, th
   await after.gate.recoverInterrupted();
   const shown = await after.card();
   assert.strictEqual(shown.status, "failed");
-  assert.match(shown.result, /The runner stopped during this run.*1 of 3 batches ran \(1000 of 2500 documents\).*batch 2 may or may not have run.*the rest did not.*nothing is retried/s);
+  assert.match(shown.result, /The runner stopped during this run.*1 of 3 batches ran \(1000 of 2500 documents\).*batch 2 may have run in full, in part or not at all.*the rest did not.*nothing is retried/s);
   assert.strictEqual(after.stored().status, "failed");
   await pressedAgain(after, card.digest);
 });

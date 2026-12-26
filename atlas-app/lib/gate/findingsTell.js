@@ -4,7 +4,10 @@ const { localDate } = require("./gateCore");
 const { WATCH_USER_ID, startWake, startFailureText, isKeyFailure, localRefusalText, uncertainCauseText, notAdmittedReasonKey } = require("./wake");
 const { markTold } = require("./findingsCore");
 const { SEVERITY_RANK } = require("./gateShared");
-const { arrange, loadRecords } = require("./learnedPing");
+const { arrange, favour, loadRecords } = require("./learnedPing");
+const { findingIncident } = require("./incidentFile");
+const { isCriticalFinding } = require("./workload");
+const { oneLine } = require("./incidentText");
 
 const LINE_FINDINGS = 3;
 const SENT_FINDINGS = 20;
@@ -13,7 +16,7 @@ const SENT_FINDINGS = 20;
 function findingLineOf(lines) {
   const shown = lines.slice(0, LINE_FINDINGS).map((line) => line.text);
   const more = lines.length > LINE_FINDINGS ? " and " + (lines.length - LINE_FINDINGS) + " more" : "";
-  return "Finding: " + shown.join("; ") + more;
+  return oneLine("Finding: " + shown.join("; ") + more);
 }
 
 function isoOrNull(value) {
@@ -42,7 +45,7 @@ function payloadOf(config, findings) {
 function describeDelta(config, findings) {
   const shown = findings.slice(0, SENT_FINDINGS).map((finding) => finding.title).join("; ");
   const more = findings.length > SENT_FINDINGS ? "; and " + (findings.length - SENT_FINDINGS) + " more" : "";
-  return "New findings on cluster " + config.clusterName + ": " + shown + more + ".";
+  return oneLine("New findings on cluster " + config.clusterName + ": " + shown + more + ".");
 }
 
 function notAdmittedWhy(outcome, localRunner) {
@@ -69,7 +72,7 @@ async function tellFindings(deps, config, at, toTell, retry) {
   const day = localDate(at, config).toISOString().slice(0, 10);
   const due = toTell.filter((finding) => !isHeld(finding, day));
   if (due.length === 0) return { cause: "uncertain_wait" };
-  const lines = arrange(due, await loadRecords(collections));
+  const lines = favour(arrange(due, await loadRecords(collections)), isCriticalFinding(config), LINE_FINDINGS);
   const ordered = lines.map((entry) => entry.item);
   // Only these go to the agent; the rest stay to be told.
   const sent = ordered.slice(0, SENT_FINDINGS);
@@ -77,7 +80,7 @@ async function tellFindings(deps, config, at, toTell, retry) {
   const hash = deps.sha256Hex("findings:" + at + ":" + ids.join(",")).slice(0, 32);
   const workId = "work-" + hash;
   const sessionId = "session-" + hash;
-  const payload = payloadOf(config, ordered);
+  const payload = Object.assign(payloadOf(config, ordered), { incident: await findingIncident(deps, config, sent, at) });
   const line = findingLineOf(lines);
   await collections.work.updateOne(
     { _id: workId },

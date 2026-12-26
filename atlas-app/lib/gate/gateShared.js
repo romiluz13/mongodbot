@@ -17,6 +17,9 @@ function failureOf(read) {
 
 const SEVERITY_RANK = { info: 0, warn: 1, critical: 2 };
 
+// Only these detectors watch a state from one check to the next; a suggestion or a setting has no moment it began.
+const STATE_DETECTORS = ["vitals", "hosts"];
+
 // A local runner's values.json keeps the stub client id its own gateway answers (README, Values template); a cloud app holds a real service account's.
 function isLocalRunner(agentEngineClientId) {
   return agentEngineClientId === "local-stub";
@@ -64,4 +67,35 @@ async function recordFacts(collections, detector, at, lines) {
 // Atlas answers for the whole cluster; MongoDBot reads and names one database of it.
 const inWatchedDatabase = (config, namespace) => !config.databaseName || namespace.startsWith(config.databaseName + ".");
 
-module.exports = { inWatchedDatabase, isArray, isLocalRunner, failureOf, SEVERITY_RANK, sizeText, recordFacts };
+// Work that must not hold a run: it settles as its promise does, or rejects after `ms`.
+function within(clock, ms, start) {
+  return new Promise((resolve, reject) => {
+    const timer = clock.setTimeout(() => reject(Object.assign(new Error("no answer in " + ms / 1000 + " s"), { kind: "timeout" })), ms);
+    const settle = (done) => (value) => {
+      clock.clearTimeout(timer);
+      done(value);
+    };
+    Promise.resolve().then(start).then(settle(resolve), settle(reject));
+  });
+}
+
+// What a finding is about: the check of the vitals, the type of an event, else its detector.
+function checkOf(finding) {
+  return finding.detector === "vitals" || finding.detector === "events" ? finding._id.split(":")[2] : finding.detector;
+}
+
+// The collection a finding is about, or null for one of a database or the whole cluster. An index finding has it only in its fingerprint.
+function namespaceOf(finding) {
+  return (finding.evidence && finding.evidence.namespace) || (finding.detector === "drop_index" ? finding._id.split(":")[1] : null);
+}
+
+// Every tier a day's checks saw. A record from before the list was kept holds only the last one.
+function tiersOf(day) {
+  return day ? day.tiers || [day.tier] : [];
+}
+
+function byUrgency(a, b) {
+  return SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] || a.firstSeen.getTime() - b.firstSeen.getTime() || (a._id < b._id ? -1 : 1);
+}
+
+module.exports = { STATE_DETECTORS, namespaceOf, tiersOf, within, checkOf, byUrgency, inWatchedDatabase, isArray, isLocalRunner, failureOf, SEVERITY_RANK, sizeText, recordFacts };

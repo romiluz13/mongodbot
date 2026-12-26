@@ -20,7 +20,7 @@
 // chain and the registered tool body. Nothing here can execute a write: the
 // executor lives in the local runner (packages/mongodbot-local writeGate.mjs).
 
-import { HumanMessage, type ToolMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { MongoClient } from "mongodb";
 import { describe, expect, it, vi } from "vitest";
 
@@ -785,5 +785,55 @@ describe("the card's rule for a password inside an address", () => {
     }
     expect(shown("mongodb+srv://u:p%40ss@cluster0.example.net/db")).toBe("mongodb+srv://u:***@cluster0.example.net/db");
     expect(shown("listening on http://host:3000/a:b and a-b-c")).toBe("listening on http://host:3000/a:b and a-b-c");
+  });
+});
+
+describe("a join this run saw is recorded with an index proposal, by code", () => {
+  const LOOKUP = { $lookup: { from: "orders", localField: "sku", foreignField: "sku", as: "o" } };
+  const answered = (id: string, name: string, args: object, structuredContent: object) => [
+    new AIMessage({ content: "", tool_calls: [{ id, name, args: args as Record<string, unknown> }] }),
+    new ToolMessage({ content: JSON.stringify({ content: [], structuredContent }), name, tool_call_id: id }),
+  ];
+  const listed = answered("list", "mongodb__collection_indexes", { database: DB, collection: "orders" }, { classicIndexes: [{ name: "_id_", key: { _id: 1 } }], searchIndexes: [] });
+  const explained = (stage: object) =>
+    answered("join", "mongodb__explain", { database: DB, collection: "visits", method: [{ name: "aggregate", arguments: { pipeline: [stage] } }], verbosity: "queryPlanner" }, { explainResult: {} });
+  const index = { database: DB, collection: "orders", definition: [{ type: "classic", keys: { sku: 1 } }] };
+
+  // The whole policy chain around the registered tool's own body.
+  async function proposed(messages: unknown[], extra: { input?: object; args?: object; tool?: string; given?: object } = {}) {
+    const { propose, proposals } = register();
+    const args = { tool: extra.tool ?? "create-index", arguments: JSON.stringify({ ...(extra.given ?? index), ...extra.args }), expectedEffect: "joinSeen: true. A $lookup reads it.", ...extra.input };
+    const invoke = chain([]).wraps.reduceRight<Handler>((next, wrap) => (request) => wrap(request, next), async (request) => {
+      const content = JSON.stringify(await propose((request as { toolCall: { args: unknown } }).toolCall.args));
+      return new ToolMessage({ content, name: PROPOSE_WRITE_TOOL, tool_call_id: "c1" });
+    });
+    await invoke({ toolCall: { id: "c1", name: PROPOSE_WRITE_TOOL, args }, state: { messages: [new HumanMessage("check"), ...messages, new AIMessage({ content: "", tool_calls: [{ id: "c1", name: PROPOSE_WRITE_TOOL, args }] })] } });
+    return proposals;
+  }
+
+  it("records it for the collection the index is on", async () => {
+    const graph = { $graphLookup: { from: "orders", startWith: "$sku", connectFromField: "sku", connectToField: "sku", as: "o" } };
+    for (const stage of [LOOKUP, graph]) expect((await proposed([...listed, ...explained(stage)]))[0]!["joinSeen"]).toBe(true);
+  });
+
+  it("records nothing without one, or for a join of another collection", async () => {
+    for (const messages of [listed, [...listed, ...explained({ $lookup: { ...LOOKUP.$lookup, from: "customers" } })]]) {
+      const proposals = await proposed(messages);
+      expect(proposals).toHaveLength(1);
+      expect(proposals[0]).not.toHaveProperty("joinSeen");
+    }
+  });
+
+  it("cannot be set by the model, in the tool's input, its arguments or its words", async () => {
+    const byInput = await proposed(listed, { input: { joinSeen: true } });
+    expect(byInput).toHaveLength(1);
+    expect(byInput[0]).not.toHaveProperty("joinSeen");
+    for (const proposal of await proposed(listed, { args: { joinSeen: true } })) expect(proposal).not.toHaveProperty("joinSeen");
+  });
+
+  it("is kept off a proposal of any other tool", async () => {
+    const proposals = await proposed([...listed, ...explained(LOOKUP)], { tool: "create-collection", given: { database: DB, collection: "orders" } });
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0]).not.toHaveProperty("joinSeen");
   });
 });

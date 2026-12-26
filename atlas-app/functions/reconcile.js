@@ -72,6 +72,7 @@ exports = async function() {
       now: () => Date.now(),
       emitNotice,
       readExecution: executionReader.read,
+      rememberResult: (row, result, at) => gate.rememberResult(db.collection("incidents"), row, result, at),
     });
   } else {
     reconciled = { at: new Date(), configError };

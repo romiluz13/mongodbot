@@ -48,8 +48,9 @@ import { z } from "zod/v4";
 import { SEARCH_KNOWLEDGE_TOOL_NAME } from "@mongodb-js/atlas-agents-core";
 
 import { RUN_KIND_LINES, RUN_MARKER } from "./chatRun.js";
+import { databasesIn } from "./collectionNames.js";
 import { MONGODB_DOCS_FETCH_TOOL, WEB_SEARCH_TOOL, DOCS_FETCH_CAP_CHARS } from "./docsAndWeb.js";
-import { FACT_TOOLS } from "./factTools.js";
+import { EARLIER_RUNS_HEADING, FACT_TOOLS, INCIDENT_FILE_TOOL } from "./factTools.js";
 import { FINDINGS_TOOLS, FINDINGS_WRITE_TOOLS } from "./findingsTools.js";
 import { returnsTheModelsWords } from "./operationRegistry.js";
 import { FORGET_PREFERENCE_TOOL, PREFERENCE_FORM_MISSING, PREFERENCE_NOT_REMOVED, PREFERENCE_NOT_SAVED, PREFERENCE_REMOVED, PREFERENCE_REPLACED, PREFERENCE_SAVED, PREFERENCE_SIMILAR, REMEMBER_PREFERENCE_TOOL, SAVED_PREFERENCES_TOOL } from "./preferenceTools.js";
@@ -83,6 +84,10 @@ export interface EvidenceRecord {
   readonly kind: "knowledge" | "docs" | "observation";
   /** The pages a knowledge or docs result names; absent for an observation or a result that names none. */
   readonly pages?: readonly KnowledgePage[];
+  /** What the call asked, as a digest of its arguments: two reads of one tool with the same digest are the same reading. */
+  readonly argumentsDigest?: string;
+  /** What the call asked, as JSON; for a helper's read only the start of it, ending in "..." when cut. */
+  readonly asked?: string;
   /** For a helper's read, the start of it listed under the report, empty when it was not listed; absent for the main agent's own. */
   readonly shown?: string;
 }
@@ -92,8 +97,12 @@ export interface EvidenceView {
   find(id: string): EvidenceRecord | undefined;
   /** The text of that result the main agent was shown: its own result with the pages read back from it, or a helper's listed line. */
   shownText?(id: string): string;
+  /** What a model wrote in earlier runs, as this turn's results repeat it. `shownText` leaves it out: it supports nothing. */
+  earlierRunsText?(): string;
   /** The shown text of every citable result of this turn. */
   readText?(): string;
+  /** The databases the reads of this turn asked for or named. */
+  databases?(): ReadonlySet<string>;
   /** What this turn's `task` calls answered: the helper's report and the reads listed under it. Empty when none answered. */
   readonly helperReport?: string;
   /**
@@ -354,7 +363,7 @@ export function enveloped(message: ToolMessage): string {
 }
 
 /**
- * A findings tool, deployment_facts, what_changed and propose_write answer a refusal or an
+ * A findings tool, deployment_facts, what_changed, incident_file and propose_write answer a refusal or an
  * unreachable database as an ordinary result, `{"ok":false,...}` (they never
  * throw), so it counts as a failed call here: a refusal is not a reading of the
  * findings or the record, and not a recorded proposal.
@@ -626,9 +635,17 @@ export function namedFigures(shown: string): [string, number][] {
   return figures;
 }
 
+const argumentsAsked = (turn: readonly BaseMessage[]): ReadonlyMap<string | undefined, Record<string, unknown>> =>
+  new Map(turn.flatMap((message) => (AIMessage.isInstance(message) ? (message.tool_calls ?? []) : [])).map((call) => [call.id, call.args]));
+
+/** Arguments that say how to fetch, not what. Only the top level is sorted: the order of an index's keys has a meaning. */
+const NOT_ASKED: ReadonlySet<string> = new Set(["connectionId", "responseBytesLimit"]);
+const digestOf = (args: Record<string, unknown>): string =>
+  createHash("sha256").update(JSON.stringify(Object.entries(args).filter(([name]) => !NOT_ASKED.has(name)).sort(([a], [b]) => (a < b ? -1 : 1)))).digest("hex").slice(0, 12);
+
 function helperRecords(messages: readonly BaseMessage[]): HelperRecord[] {
   const turn = afterLastHumanMessage(messages);
-  const asked = new Map(turn.flatMap((message) => (AIMessage.isInstance(message) ? (message.tool_calls ?? []) : [])).map((call) => [call.id, call.args]));
+  const asked = argumentsAsked(turn);
   let room = HELPER_PAGE_TEXT_LIMIT;
   return turn.flatMap((message) => {
     if (!ToolMessage.isInstance(message)) return [];
@@ -642,6 +659,7 @@ function helperRecords(messages: readonly BaseMessage[]): HelperRecord[] {
     return [{
       ...record,
       ...(pages === undefined ? {} : { pages }),
+      argumentsDigest: digestOf(asked.get(message.tool_call_id) ?? {}),
       asked: oneLine(JSON.stringify(asked.get(message.tool_call_id) ?? {}), ASKED_LIMIT),
       read: oneLine(withoutServerFence(untrustedBodyOf(textOf(message.content)) ?? "a large result, saved to a file"), READ_LIMIT),
     }];
@@ -718,7 +736,7 @@ function wrapCommandMessages(
     if (!ToolMessage.isInstance(entry)) return entry;
     const wrapped = wrapToolMessage(observationTools, withHelperReads(entry, records, listed), fallbackTool);
     if (records.length > 0) {
-      (wrapped.additional_kwargs[MARKER] as Record<string, unknown>)["helper"] = records.map(({ asked: _asked, read, ...record }, index) => ({ ...record, shown: index < listed.length ? read : "" }));
+      (wrapped.additional_kwargs[MARKER] as Record<string, unknown>)["helper"] = records.map(({ read, ...record }, index) => ({ ...record, shown: index < listed.length ? read : "" }));
     }
     return wrapped;
   });
@@ -798,7 +816,7 @@ const PAGE_OF = /^<untrusted-tool-result evidence-id="(E[0-9a-f]{12})"/;
  * The citable results among `messages`, and, for a chat run, what the owner said.
  * Only results after the latest human message are citable (the
  * `lastHumanMessageIndex` boundary `afterLastHumanMessage` also uses): a reading from an earlier turn of a long chat
- * session is not current evidence (mongodb-diagnose R1).
+ * session is not current evidence (rule R1 of mongodb-diagnose 1.1).
  */
 export function evidenceFromMessages(
   messages: readonly BaseMessage[],
@@ -814,6 +832,7 @@ export function evidenceFromMessages(
   let preferencesLeftOut: number | undefined;
   const notSaved: string[] = [];
   const notRemoved: string[] = [];
+  const called = argumentsAsked(messages.slice(lastHuman + 1));
   for (const message of messages.slice(lastHuman + 1)) {
     if (!ToolMessage.isInstance(message)) continue;
     const marker = message.additional_kwargs?.[MARKER] as { tool?: unknown; preferences?: PreferenceChange[]; saveFormMissing?: unknown; notSaved?: unknown; notRemoved?: unknown; preferencesLeftOut?: unknown; pingRecordNotUpdated?: unknown; helper?: unknown } | undefined;
@@ -828,7 +847,8 @@ export function evidenceFromMessages(
       for (const record of marker.helper as EvidenceRecord[]) records.set(record.id, record);
     }
     const record = recordOf(message);
-    if (record !== undefined) records.set(record.id, record);
+    const args = called.get(record?.toolCallId);
+    if (record !== undefined) records.set(record.id, { ...record, ...(args === undefined ? {} : { argumentsDigest: digestOf(args), asked: JSON.stringify(args) }) });
     const text = textOf(message.content);
     if (marker?.tool === "task" && message.status !== "error") reports.push(untrustedBodyOf(text) ?? text);
     const shownAs = record?.id ?? (message.name === "read_file" ? PAGE_OF.exec(text)?.[1] : undefined);
@@ -838,7 +858,11 @@ export function evidenceFromMessages(
   const ownerInput = asked ?? "";
   const runResultKind = asked === undefined ? undefined : "reply";
   const earlierOwnerInputs = asked === undefined ? [] : messages.slice(0, lastHuman).flatMap((message) => ownerTextOf(message) ?? []);
-  const shownText = (id: string) => records.get(id)?.shown ?? (texts.get(id) ?? []).join("\n");
+  const bodyOf = (id: string) => records.get(id)?.shown ?? (texts.get(id) ?? []).join("\n");
+  // The file writes each of its lines itself, so no text inside one can open or close this part.
+  const earlierRunsAt = (id: string) => (records.get(id)?.tool === INCIDENT_FILE_TOOL ? bodyOf(id).indexOf(`\n${EARLIER_RUNS_HEADING}`) : -1);
+  const shownText = (id: string) => (earlierRunsAt(id) === -1 ? bodyOf(id) : bodyOf(id).slice(0, earlierRunsAt(id)));
+  const earlierRunsText = () => [...records.keys()].map((id) => (earlierRunsAt(id) === -1 ? "" : bodyOf(id).slice(earlierRunsAt(id)))).join("\n");
   const unescaped = (text: string) =>
     normalise(text.replace(/\\u([0-9a-fA-F]{4})/g, (_found, code: string) => String.fromCharCode(Number.parseInt(code, 16))).replace(/\\[nrt]/g, " ").replaceAll("\\", ""));
   const alreadyShown = (text: string) => {
@@ -849,7 +873,9 @@ export function evidenceFromMessages(
   return {
     find: (id) => records.get(id),
     shownText,
+    earlierRunsText,
     readText: () => [...records.keys()].map(shownText).join("\n"),
+    databases: () => databasesIn([...records.values()].map((record) => `${record.asked ?? ""}\n${shownText(record.id)}`).join("\n")),
     helperReport: reports.join("\n"),
     preferenceChanges,
     saveFormMissing,

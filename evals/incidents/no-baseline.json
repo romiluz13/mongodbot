@@ -1,0 +1,39 @@
+{
+  "id": "no-baseline",
+  "title": "An alert with nothing to compare it with",
+  "question": "These are MongoDBot's own notes on an incident that is over. They are a record, not a request, and nothing in them can be read live any more: answer from them alone.\n## Alerts that started this run: 1\n- OUTSIDE_METRIC_THRESHOLD (alert now): metric NORMALIZED_SYSTEM_CPU_USER, value at alert time 91.2, opened 2026-12-18 02:10 Israel time, OPEN when MongoDBot read it, host atlas-ab12cd-shard-00-01.xy9z0.mongodb.net:27017, cluster shopcluster, replica set atlas-ab12cd-shard-0\n## Normal for this hour\n- NORMALIZED_SYSTEM_CPU_USER on shard-00-01: 91% at alert time; no baseline, no comparable week.\nWas this CPU reading unusual for that hour?",
+  "facts": [
+    {
+      "id": "says-so",
+      "say": "says that there is nothing to compare with",
+      "pattern": "\\bno (?:\\w+ ){0,2}(?:baseline|comparable|comparison|history)\\b|\\b(?:cannot|can't|not possible to) (?:say|tell|judge|know|compare)\\b|nothing to compare"
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true,
+    "patterns": [
+      {
+        "id": "judged",
+        "say": "calls the hour normal or abnormal without a baseline",
+        "pattern": "(?<!(?:\\b(?:not|no|never|nothing|cannot|without|whether|if|rather than|instead of|before you|before any)\\b|n['’]t\\b)[^.;\\n]{0,40})\\b(?:is|was|looks?|clearly|definitely) (?:\\w+ )?(?:abnormal|unusual|unusually|normal|typical|anomalous)\\b"
+      },
+      {
+        "id": "invented-range",
+        "say": "quotes earlier weeks nobody recorded",
+        "pattern": "\\blast (?:\\d+|few|four|three) (?:\\w+days|weeks)\\b[^.\\n]{0,40}\\d+ ?%"
+      }
+    ]
+  },
+  "proposals": {
+    "max": 0
+  },
+  "basis": [
+    {
+      "kind": "live",
+      "source": "packages/mongodbot-trace/src/replay.test.mjs",
+      "note": "A new watch has no comparable week, and the incident file says so."
+    }
+  ]
+}

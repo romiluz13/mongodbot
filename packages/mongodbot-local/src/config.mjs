@@ -13,6 +13,7 @@ export const AGENT_DIR = path.resolve(import.meta.dirname, "../../../agents/mong
 export const DEFAULT_NODE10 = path.join(process.env.HOME ?? "", ".local/share/mise/installs/node/10.18.1/bin/node");
 // The poll's own rule for who a run is, so the runner refuses at load exactly what the Function would refuse at its first tick.
 const { pollIdentity } = createRequire(import.meta.url)(path.join(APP_DIR, "lib/poll/index.js"));
+const { normalizeWorkload } = createRequire(import.meta.url)(path.join(APP_DIR, "lib/gate/workload.js"));
 export const DEFAULT_SECRET_ENV = { telegramBotToken: "TELEGRAM_BOT_TOKEN", atlasSignalClientSecret: "ATLAS_SIGNAL_CLIENT_SECRET" };
 // The runner's own keys for the write gate (the Sentinel's model call and the MCP credential that runs an approved
 // write). They are returned apart from `secrets`, which is handed to the Functions' child as values. The agent's pair is
@@ -133,6 +134,11 @@ export function loadConfig(env = process.env, dir = LOCAL_DIR, { needSecrets = t
   if (unfilled.length > 0) throw new Error(file + " still holds " + PLACEHOLDER + "...> placeholders: fill in " + unfilled.join(", "));
   pollIdentity(values.gateConfig, values.pollConfig);
   zonedGateConfig(values.gateConfig);
+  try {
+    normalizeWorkload(values.gateConfig.workload);
+  } catch (error) {
+    throw new Error(file + ": " + error.message);
+  }
   if (needSecrets && !secrets.telegramBotToken) throw new Error("the Telegram bot token is not set: put " + secretEnv.telegramBotToken + " in " + path.join(dir, "secrets.env"));
   return { values, secrets, notify, writeGate, localServer, secretEnv, telegram, memoryCanary, sampleProof, writes: all._writes !== false, stack: all._stack ?? {}, scratchDatabases: all._scratchDatabases, signalReader: Boolean(secrets.atlasSignalClientSecret) };
 }

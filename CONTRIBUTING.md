@@ -100,11 +100,12 @@ CI actions are pinned by commit, with the version in a comment, and the weekly u
 
 ### Against the live agent
 
-Both commands run from the root, on the machine where the stack and runner run, and spend model tokens. Add `--dry-run` to see what would be asked.
+These commands run from the root, on the machine where the stack and runner run, and spend model tokens. Add `--dry-run` to see what would be asked.
 
 ```bash
 node scripts/smoke.mjs --database <your database>                                   # after a deploy
 node evals/run.mjs --traces --cluster <your cluster> --database <your database>     # scored questions
+node evals/run.mjs --scenarios evals/incidents                                      # ten replayed incidents
 ```
 
 The smoke checks that the chat page answers only with its key, that a page full of proposal cards keeps the conversation readable (it needs [agent-browser](https://github.com/vercel-labs/agent-browser); `--browser` names the binary), that a large saved result can be searched, that a long conversation is summarized twice, and that a long answer arrives whole.

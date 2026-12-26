@@ -12,6 +12,7 @@ const SHAPES_SHOWN = 25;
 const SUMMARY_CHARS = 15_000;
 const COMMAND_CHARS = 1_200;
 const APPS_SHOWN = 3;
+const LOG_LIMIT = "Since MongoDB 8.0 the log's threshold counts working time, so a query that only waits may be missing here.";
 const SUMMARIZED = "[Summarized by query shape in structuredContent.slowQueryShapes; literal values are replaced by their type.]";
 
 // Of the slowest execution, so that the numbers of one shape are numbers that happened together.
@@ -29,6 +30,7 @@ const COUNTED = [
   "numYields",
   "planningTimeMicros",
   "reslen",
+  "workingMillis",
 ] as const;
 const FLAGGED = ["hasSortStage", "usedDisk", "replanned", "fromMultiPlanner"] as const;
 
@@ -206,6 +208,7 @@ interface Line {
   readonly namespace: string;
   readonly at: string;
   readonly attr: Record<string, unknown>;
+  readonly router: boolean;
 }
 
 function read(row: unknown): Line | undefined {
@@ -215,13 +218,140 @@ function read(row: unknown): Line | undefined {
     if (!isObject(parsed) || !isObject(parsed["attr"])) return undefined;
     const when = isObject(parsed["t"]) ? parsed["t"]["$date"] : undefined;
     const attr = parsed["attr"];
-    return { namespace: String(row["namespace"] ?? attr["ns"] ?? ""), at: typeof when === "string" && !Number.isNaN(Date.parse(when)) ? when : "", attr };
+    return { namespace: String(row["namespace"] ?? attr["ns"] ?? ""), at: typeof when === "string" && !Number.isNaN(Date.parse(when)) ? when : "", attr, router: parsed["svc"] === "R" };
   } catch {
     return undefined;
   }
 }
 
+// The same rules as the scheduled checks' slowQueryDetector.js, which runs on Node.js 10 in Atlas and cannot share this module.
+const OWN_APPS = /^(mongot\b|MongoDB (Automation|Monitoring|CPS|MCP Server)\b)/;
+
+/** MongoDB's own agents, Atlas Search, the MCP server this answer came through, and the server's internal commands. */
+function isOwnTraffic({ attr }: Line): boolean {
+  if (typeof attr["appName"] === "string" && OWN_APPS.test(attr["appName"])) return true;
+  return attr["isFromUserConnection"] === false && isObject(attr["command"]) && (Object.keys(attr["command"])[0] ?? "").startsWith("_");
+}
+
+const amount = (value: unknown): number => (typeof value === "number" && value > 0 ? value : 0);
+const childrenOf = (value: unknown): unknown[] => (isObject(value) ? Object.values(value) : []);
+const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
+const micros = (value: unknown, field: string): number => (isObject(value) ? amount(value[field]) / 1000 : 0);
+const queued = (queues: unknown, name: string): number => (isObject(queues) ? micros(queues[name], "totalTimeQueuedMicros") : 0);
+
+const WAITS = {
+  tickets: "waiting for an execution ticket",
+  locks: "waiting for a lock",
+  flowControl: "waiting for flow control",
+  writeConcern: "waiting for write concern",
+  entry: "waiting for entry to the server",
+  shards: "waiting for other shards",
+} as const;
+type Wait = keyof typeof WAITS;
+
+// The server takes tickets, locks and flow control out of workingMillis and leaves the other three in, so those are added to the waiting.
+function waitsOf(attr: Record<string, unknown>): Record<Wait, number> {
+  return {
+    tickets: queued(attr["queues"], "execution"),
+    locks: sum(childrenOf(attr["locks"]).flatMap((type) => (isObject(type) ? childrenOf(type["timeAcquiringMicros"]).map(amount) : []))) / 1000,
+    flowControl: micros(attr["flowControl"], "timeAcquiringMicros"),
+    writeConcern: amount(attr["waitForWriteConcernDurationMillis"]),
+    entry: queued(attr["queues"], "ingress"),
+    shards: amount(attr["remoteOpWaitMillis"]),
+  };
+}
+
+interface Spent {
+  keys: number;
+  timed: number;
+  working: number;
+  waiting: number;
+  conflicted: number;
+  docs: number;
+  returned: number;
+  scanDocs: number;
+  largestScan: number;
+  readonly waits: Record<Wait, number>;
+}
+
+const unspent = (): Spent => ({ keys: 0, timed: 0, working: 0, waiting: 0, conflicted: 0, docs: 0, returned: 0, scanDocs: 0, largestScan: 0, waits: { tickets: 0, locks: 0, flowControl: 0, writeConcern: 0, entry: 0, shards: 0 } });
+
+function spend(spent: Spent, attr: Record<string, unknown>, millis: number): void {
+  const docs = amount(attr["docsExamined"]);
+  spent.docs += docs;
+  spent.keys += amount(attr["keysExamined"]);
+  spent.returned += amount(attr["nreturned"]);
+  if (/\bCOLLSCAN\b/.test(String(attr["planSummary"] ?? ""))) {
+    spent.scanDocs += docs;
+    spent.largestScan = Math.max(spent.largestScan, docs);
+  }
+  if (amount(attr["writeConflicts"]) > 0) spent.conflicted += millis;
+  const working = attr["workingMillis"];
+  if (typeof working !== "number") return;
+  const waits = waitsOf(attr);
+  spent.timed += 1;
+  spent.working += working;
+  spent.waiting += Math.min(millis, amount(millis - working) + waits.writeConcern + waits.entry + waits.shards);
+  for (const name of Object.keys(waits) as Wait[]) spent.waits[name] += waits[name];
+}
+
+function readingOf(spent: Spent, total: number, runs: number): string | undefined {
+  // workingMillis is in whole milliseconds, so one lost millisecond a run is no waiting.
+  if ((spent.waiting - runs) * 2 >= total) {
+    const [cause] = (Object.keys(WAITS) as Wait[]).sort((a, b) => spent.waits[b] - spent.waits[a]);
+    const waited = cause !== undefined && spent.waits[cause] * 2 >= spent.waiting ? WAITS[cause] : "waiting, the log does not say for what";
+    const scans = spent.scanDocs >= 100 * runs && spent.largestScan >= 1000;
+    const examined = Math.max(spent.docs, spent.keys);
+    const readsFar = examined >= 1000 * runs && examined >= 100 * Math.max(spent.returned, 1);
+    if (scans || readsFar) return `heavy, and also ${waited}: it can wait behind copies of itself, so the waiting does not clear it`;
+    return waited === WAITS.shards ? "time mostly spent on other shards: they did that work, so look at this query's plan there first" : `mostly ${waited}: look for the work it waits behind first`;
+  }
+  if (spent.conflicted * 2 >= total) return "mostly in runs that hit write conflicts: their retries count as working, so it may be waiting for other writes";
+  return (total - spent.waiting) * 2 > total && spent.working > 0 ? "mostly working" : undefined;
+}
+
+/** Where the shape's time went, or nothing unless every line carries working time: before MongoDB 8.0 its absence says nothing. */
+function timeOf({ spent, count, totalMillis }: Shape): Record<string, unknown> | undefined {
+  if (spent.timed < count || totalMillis === 0) return undefined;
+  const waitedFor = Object.fromEntries(Object.entries(spent.waits).filter(([, millis]) => millis >= 1).map(([name, millis]) => [name, Math.round(millis)]));
+  const reading = readingOf(spent, totalMillis, count);
+  return {
+    workingMillis: spent.working,
+    waitingMillis: Math.round(spent.waiting),
+    waitingPercent: Math.round((spent.waiting * 100) / totalMillis),
+    waitedForMillis: waitedFor,
+    ...(reading === undefined ? {} : { reading }),
+  };
+}
+
+const isString = (value: unknown): value is string => typeof value === "string";
+
+/** The server's hash of the query: a shard's line has it inside the command its router sent. */
+function queryShapeHashOf(attr: Record<string, unknown>): string | undefined {
+  const sent = [attr["originatingCommand"], attr["command"]].map((command) => (isObject(command) ? command["originalQueryShapeHash"] : undefined));
+  return [attr["queryShapeHash"], ...sent].find(isString);
+}
+
+/** The lines without those a router (mongos) wrote for work the shards' own lines show: at least half of its time, for a few of many runs do not show it. */
+function withoutRepeats(lines: readonly Line[]): Line[] {
+  const hashed = ({ namespace, attr }: Line) => `${namespace}#${queryShapeHashOf(attr) ?? ""}`;
+  // Only for shards whose lines do not name the query.
+  const planned = ({ namespace, attr }: Line) => `${namespace}#plan ${String(attr["planCacheShapeHash"] ?? "")}`;
+  const named = ({ attr }: Line) => queryShapeHashOf(attr) !== undefined;
+  const total = (some: readonly Line[], nameOf: (line: Line) => string) => {
+    const millis = new Map<string, number>();
+    for (const line of some) millis.set(nameOf(line), (millis.get(nameOf(line)) ?? 0) + amount(line.attr["durationMillis"]));
+    return (name: string) => millis.get(name) ?? 0;
+  };
+  const shards = lines.filter((line) => !line.router);
+  const byHash = total(shards.filter(named), hashed);
+  const byPlan = total(shards.filter((line) => !named(line) && line.attr["planCacheShapeHash"] !== undefined), planned);
+  const ofRouters = total(lines.filter((line) => line.router && named(line)), hashed);
+  return lines.filter((line) => !line.router || !named(line) || (byHash(hashed(line)) + byPlan(planned(line))) * 2 < ofRouters(hashed(line)));
+}
+
 interface Shape {
+  readonly spent: Spent;
   readonly described: Record<string, unknown>;
   readonly apps: Set<string>;
   readonly flags: Set<string>;
@@ -247,12 +377,15 @@ function added(shape: Shape, { at, attr }: Line): void {
     return;
   }
   shape.totalMillis += millis;
+  spend(shape.spent, attr, millis);
   if (shape.slowest !== undefined && millis <= shape.slowest.millis) return;
   const counters = COUNTED.flatMap((field) => (typeof attr[field] === "number" ? [[field, attr[field]]] : []));
   shape.slowest = { millis, ...(Object.fromEntries(counters) as Record<string, number>) };
 }
 
-function reported({ described, apps, flags, count, untimed, totalMillis, slowest, first, last }: Shape): Record<string, unknown> {
+function reported(shape: Shape): Record<string, unknown> {
+  const { described, apps, flags, count, untimed, totalMillis, slowest, first, last } = shape;
+  const time = timeOf(shape);
   const names = [...apps].slice(0, APPS_SHOWN);
   return {
     ...described,
@@ -260,6 +393,7 @@ function reported({ described, apps, flags, count, untimed, totalMillis, slowest
     count,
     ...(untimed === 0 ? {} : { untimed }),
     ...(slowest === undefined ? {} : { maxMillis: slowest.millis, totalMillis, slowest }),
+    ...(time === undefined ? {} : { time }),
     ...Object.fromEntries([...flags].map((flag) => [flag, true])),
     ...(first === undefined ? {} : { first, last }),
   };
@@ -270,9 +404,11 @@ function summarize(lines: readonly Line[]): { shapes: Record<string, unknown>[];
   for (const line of lines) {
     const { namespace, attr } = line;
     const command = shaped(attr["originatingCommand"] ?? attr["command"] ?? {});
-    const hash = attr["planCacheShapeHash"] ?? attr["queryHash"];
+    // A find, the same find with a limit and a count can share a planCacheShapeHash; only queryShapeHash, absent before MongoDB 8.0, tells them apart.
+    const queryShapeHash = queryShapeHashOf(attr);
+    const planCacheShapeHash = attr["planCacheShapeHash"] ?? attr["queryHash"];
     const options = isObject(command) ? [command["hint"], command["collation"]] : [];
-    const key = JSON.stringify([namespace, attr["type"], hash ?? command, attr["planSummary"], attr["errName"], ...options]);
+    const key = JSON.stringify([namespace, attr["type"], queryShapeHash ?? planCacheShapeHash ?? command, planCacheShapeHash, attr["planSummary"], attr["errName"], ...options]);
     let shape = shapes.get(key);
     if (shape === undefined) {
       const described = {
@@ -280,10 +416,11 @@ function summarize(lines: readonly Line[]): { shapes: Record<string, unknown>[];
         ...(attr["type"] === undefined ? {} : { operation: attr["type"] }),
         ...(attr["planSummary"] === undefined ? {} : { planSummary: attr["planSummary"] }),
         ...(attr["errName"] === undefined ? {} : { errName: attr["errName"] }),
-        ...(hash === undefined ? {} : { queryShapeHash: hash }),
+        ...(queryShapeHash === undefined ? {} : { queryShapeHash }),
+        ...(planCacheShapeHash === undefined ? {} : { planCacheShapeHash }),
         command: bounded(command),
       };
-      shape = { described, apps: new Set(), flags: new Set(), count: 0, untimed: 0, totalMillis: 0 };
+      shape = { spent: unspent(), described, apps: new Set(), flags: new Set(), count: 0, untimed: 0, totalMillis: 0 };
       shapes.set(key, shape);
     }
     added(shape, line);
@@ -314,6 +451,11 @@ export function digestSlowQueries(answer: string): string | undefined {
   // Lines that cannot be read cannot be masked either: they are dropped and counted.
   if (slowQueryLogs.length === 0) return undefined;
   const unread = slowQueryLogs.length - lines.length;
+  const others = lines.filter((line) => !isOwnTraffic(line));
+  const own = lines.length - others.length;
+  const owners = withoutRepeats(others);
+  const routers = others.length - owners.length;
+  const newer = lines.some(({ attr }) => typeof attr["workingMillis"] === "number");
   const content = Array.isArray(body["content"])
     ? body["content"].map((block) =>
         isObject(block) && typeof block["text"] === "string"
@@ -326,7 +468,7 @@ export function digestSlowQueries(answer: string): string | undefined {
     content,
     structuredContent: {
       ...structured,
-      slowQueryShapes: { linesRead: lines.length, ...(unread === 0 ? {} : { linesNotRead: unread }), ...summarize(lines) },
+      slowQueryShapes: { linesRead: lines.length, ...(unread === 0 ? {} : { linesNotRead: unread }), ...(own === 0 ? {} : { linesOfMongoDBsOwnTools: own }), ...(routers === 0 ? {} : { linesOfRoutersLeftOut: routers }), ...(newer ? { limit: LOG_LIMIT } : {}), ...summarize(owners) },
     },
   });
 }

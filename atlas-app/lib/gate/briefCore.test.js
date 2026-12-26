@@ -252,7 +252,7 @@ test("an open Atlas alert is named in the brief, which is then never all quiet",
   await rememberLastBrief(h, BRIEF_TIME - DAY);
   await h.collections.gateState.insertOne({ _id: "alerts", readAt: new Date(BRIEF_TIME - 60000), unknown: null, open: [{ id: "a", type: "OUTSIDE_METRIC_THRESHOLD" }, { id: "b", type: "OUTSIDE_METRIC_THRESHOLD" }, { id: "c", type: "HOST_DOWN" }] });
   await h.tick();
-  assert.strictEqual(h.briefText(), "Morning brief, cluster1: nothing new, open or resolved since 2026-11-26, but 3 Atlas alerts are open.\nOpen Atlas alerts: HOST_DOWN, OUTSIDE_METRIC_THRESHOLD (2)");
+  assert.strictEqual(h.briefText(), "Morning brief, cluster1: nothing new, open or resolved since 2026-11-26, but 3 Atlas alerts are open.\nDo first: look at the nodes in Atlas. An open alert says one is down.\nOpen Atlas alerts: HOST_DOWN, OUTSIDE_METRIC_THRESHOLD (2)");
 });
 
 [
@@ -503,7 +503,7 @@ test("a vitals document under two hours old adds one Vitals line at the end of t
   await h.tick();
   assert.strictEqual(
     h.briefText(),
-    "Morning brief, cluster1:\nNew: Unused index a_idx on shop.orders\nVitals: M30, memory 61%, projected 122% at M20, connections 162 of 3000, disk 53%, CPU 8%"
+    "Morning brief, cluster1:\nNew: Unused index a_idx on shop.orders\nVitals: M30, memory 61% (4 h average), projected 122% at M20, connections 162 of 3000, disk 53%, CPU 8% (4 h average)"
   );
 });
 
@@ -522,7 +522,7 @@ test("an all-quiet brief still shows fresh vitals on a line of their own, and pa
   const h = harness();
   await h.collections.gateState.insertOne({ _id: "vitals", tier: "M10", memoryPercent: 60.7, lowerTier: null, projectedPercent: null, connections: 162, maxConnections: 1500, diskPercent: null, cpuPercent: 7.5, at: new Date(BRIEF_TIME - HOUR) });
   await h.tick();
-  assert.strictEqual(h.briefText(), "Morning brief, cluster1: all quiet. Nothing new, open or resolved.\nVitals: M10, memory 61%, connections 162 of 1500, CPU 8%");
+  assert.strictEqual(h.briefText(), "Morning brief, cluster1: all quiet. Nothing new, open or resolved.\nVitals: M10, memory 61% (4 h average), connections 162 of 1500, CPU 8% (4 h average)");
 });
 
 const FINE_VITALS = [
@@ -574,7 +574,7 @@ test("the Checked line follows the Vitals line and counts for nothing in whether
   await h.tick();
   assert.strictEqual(
     h.briefText(),
-    "Morning brief, cluster1:\nNew: Unused index a_idx on shop.orders\nVitals: M30, memory 61%, projected 122% at M20, connections 162 of 3000, disk 53%, CPU 8%\nChecked, found fine: replication lag 0 s"
+    "Morning brief, cluster1:\nNew: Unused index a_idx on shop.orders\nVitals: M30, memory 61% (4 h average), projected 122% at M20, connections 162 of 3000, disk 53%, CPU 8% (4 h average)\nChecked, found fine: replication lag 0 s"
   );
 });
 
@@ -885,6 +885,18 @@ test("the same slow command from one app on several collections of a database is
   assert.ok(lines.includes("New: Slow query pattern on 3 collections of shopdb: aggregate $listSearchIndexes, 968 in 24 h, median 543 to 544 ms, max 645 ms (app shop, Atlas slow query log, sampled): catalog, reviews, suppliers"), h.briefText());
   assert.ok(lines.some((line) => /^New: Slow query pattern on orders: aggregate \$scoreFusion, 74 in 24 h/.test(line)));
   ["catalog", "reviews", "suppliers"].forEach((c) => assert.strictEqual(h.finding("slow_query:shopdb." + c + ":aggregate $listSearchIndexes:shop").toldCount, 1));
+});
+
+test("slow collections are grouped by what their queries spend time on, and the line says it", async () => {
+  const h = harness();
+  await rememberLastBrief(h, BRIEF_TIME - DAY);
+  const spending = (c, spends) => slowSeed(c, "find", 10, 100, 200, { evidence: { namespace: "shopdb." + c, command: "find", app: "shop", count: 10, medianMs: 100, maxMs: 200, windowHours: 24, spends } });
+  await h.add(spending("a", "mostly waiting for a lock"), spending("b", "mostly waiting for a lock"), spending("c", "mostly working"), spending("d", "mostly working"));
+  await h.tick();
+  const lines = h.briefText().split("\n").filter((line) => /collections of shopdb/.test(line));
+  assert.strictEqual(lines.length, 2, h.briefText());
+  assert.ok(lines.some((line) => line.includes("median 100 ms, max 200 ms, mostly waiting for a lock (app shop") && line.endsWith(": a, b")), h.briefText());
+  assert.ok(lines.some((line) => line.includes("max 200 ms, mostly working (app shop") && line.endsWith(": c, d")), h.briefText());
 });
 
 test("older repeats collapse too, names stop at three, and the line counts once toward the five a section shows", async () => {

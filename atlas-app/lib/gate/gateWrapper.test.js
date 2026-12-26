@@ -153,6 +153,9 @@ test("a wake starts the run through the invoke client and binds the execution on
   assert.strictEqual(work.executionId, "exec-9");
   assert.strictEqual(work.userId, "watch");
   assert.strictEqual(w.state.invoke.config.workspaceId, "w1");
+  assert.deepStrictEqual(Object.keys(work.payload.incident), ["readAt", "baseline", "changes", "history", "said", "unread"]);
+  assert.strictEqual(typeof w.state.captured.clock.setTimeout, "function", "the extra reads of a run are bounded in time");
+  assert.strictEqual(w.collections.incidents.docs.filter((doc) => doc.open).length, 1, "both alerts are of one kind, so they are one incident");
 
   const token = await w.state.invoke.deps.getToken();
   assert.strictEqual(token, "tok");

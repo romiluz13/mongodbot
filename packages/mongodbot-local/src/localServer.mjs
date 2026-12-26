@@ -20,7 +20,7 @@ const KEPT_TOOLS = [...LOCAL_READ_TOOLS, ...LOCAL_WRITE_TOOLS];
 // The most characters one line of the server's output may hold, its line end left out. The only long answer the runner reads is
 // an export: the runner refuses one over 5 MiB of data (localCalls.mjs EXPORT_BYTES), and a line holds that data with each quote
 // and backslash escaped once more, so at most twice its size. The installed server's own cap on the results of find and
-// aggregate is 16 MiB (mongodb-mcp-server 3.4.0 README, maxBytesPerQuery). A server that writes more on one line is stopped:
+// aggregate is 16 MiB (mongodb-mcp-server 3.6.0 README, maxBytesPerQuery). A server that writes more on one line is stopped:
 // its output is its own to write.
 export const MAX_LINE_CHARS = 16 * 1024 * 1024;
 export const LINE_TOO_LONG = "The local MongoDB MCP server wrote more than " + MAX_LINE_CHARS / 1024 / 1024 + " MiB on one line, so the runner stopped it and every connection it held ended. Connect again and ask for less: a narrower filter, a projection, or a $match before the heavy stages.";

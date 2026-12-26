@@ -21,6 +21,7 @@ import { describe, expect, it } from "vitest";
 
 import { assembleDeepAgent } from "./deepAgentAssembly.js";
 import { buildMongoDBotAgentOptions } from "./index.js";
+import { resolveOwner, type Owner } from "./owner.js";
 import { sandboxFiles } from "./sandboxFiles.js";
 
 const FILES: Record<string, string> = {
@@ -114,6 +115,17 @@ describe("the file tools reach only the skills, the reference, the saved results
 });
 
 describe("the assembled agent", () => {
+  const promptWith = (owner?: Owner) => {
+    const options = buildMongoDBotAgentOptions({ config: { llm: { provider: "anthropic", model: "test-model" }, watchedTarget: { projectId: "64a1f3c2e8b94d0012c7a5e1", clusterName: "watched-cluster", databaseName: "shop" }, inputGuard: { mode: "enforce" }, diagnostics: { logRuntimeLifecycle: false } }, tools: [] });
+    const watchMode = "---\nname: watch-mode\n---\nCPU was 91% at 14:10 UTC, first seen at 14:02 UTC. Read a bare UTC stamp as UTC.";
+    return JSON.stringify(assembleDeepAgent(options, { backend: openBackend().backend as never, skillSources: () => ["/app/skills"], watchMode, onStep: async () => {}, ...(owner === undefined ? {} : { owner }) }));
+  };
+
+  it("writes the clocks of the skill's example in the owner's zone, and only those", () => {
+    expect(promptWith(resolveOwner({ timeZone: "Europe/Paris", timeZoneLabel: "Paris time" }))).toContain("CPU was 91% at 14:10 Paris time, first seen at 14:02 Paris time. Read a bare UTC stamp as UTC.");
+    expect(promptWith()).toContain("CPU was 91% at 14:10 UTC, first seen at 14:02 UTC. Read a bare UTC stamp as UTC.");
+  });
+
   it("allows its own skill folders and the reference folder beside them", async () => {
     const { backend } = openBackend();
     const options = buildMongoDBotAgentOptions({ config: { llm: { provider: "anthropic", model: "test-model" }, watchedTarget: { projectId: "64a1f3c2e8b94d0012c7a5e1", clusterName: "watched-cluster", databaseName: "shop" }, inputGuard: { mode: "enforce" }, diagnostics: { logRuntimeLifecycle: false } }, tools: [] });

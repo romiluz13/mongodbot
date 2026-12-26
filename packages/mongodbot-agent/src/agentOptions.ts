@@ -65,7 +65,7 @@ import { buildHelperSystemPrompt, buildSystemPrompt } from "./systemMessage.js";
 /**
  * The registry MCP tools whose successful result is a measurement. A
  * connection status is not one. Of the local tools,
- * `list_findings`, `deployment_facts` and `what_changed` are: their
+ * `list_findings`, `deployment_facts`, `what_changed` and `incident_file` are: their
  * results are MongoDBot's own record of what its earlier checks found,
  * citable for what the record says and not for the deployment's present
  * condition (systemMessage.ts says so). The two tools

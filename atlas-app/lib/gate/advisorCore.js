@@ -15,6 +15,7 @@ const { SECURITY_DETECTORS } = require("./securityDetectors");
 const { dataSizeDetector } = require("./dataSizeDetector");
 const { diskForecastDetector } = require("./diskForecastDetector");
 const { INSIGHT_DETECTORS } = require("./insightDetectors");
+const { addLoadShares } = require("./nextStep");
 const { namespaceDetector } = require("./namespaceDetector");
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -95,12 +96,13 @@ async function runOnce(deps) {
       if (detector.skipNote) spots.push({ source: detector.source, reason: detector.skipNote.reason, fix: deps.localRunner ? detector.skipNote.localFix : detector.skipNote.fix });
       continue;
     }
-    const read = await detector.read(reader, config, at);
+    const read = await detector.read(reader, config, at, collections);
     let detected = { complete: false, candidates: [] };
     let thrown = null;
     if (read.ok) {
       try {
         detected = detector.detect(read.body, config);
+        if (detector.name === SLOW_QUERY) addLoadShares(detected, at);
       } catch (err) {
         thrown = err;
       }
@@ -128,6 +130,7 @@ async function runOnce(deps) {
       describeResolution: (finding) => (detected.resolution ? detected.resolution(finding) : detector.describeResolution(finding, at, config)),
     });
     await recordFacts(collections, detector.name, at, detected.facts);
+    if (detector.keep) await detector.keep(collections, read.body, config);
     applied.toTell.forEach((finding) => toTell.push(finding));
     candidateCount += detected.candidates.length;
     resolvedCount += applied.resolved.length;

@@ -25,7 +25,7 @@ import { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { AIMessage, HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import { MemorySaver } from "@langchain/langgraph";
 import { createAgentEngineDeepAgent } from "@mongodb-js/agent-engine-sdk-langgraph";
-import { READ_ONLY_MCP_TOOLS, assembleDeepAgent, buildMongoDBotAgentOptions, prepareMongoDBotInput } from "@mongodbot/agent";
+import { READ_ONLY_MCP_TOOLS, assembleDeepAgent, buildMongoDBotAgentOptions, forScheduledRun, prepareMongoDBotInput } from "@mongodbot/agent";
 import { FilesystemBackend } from "deepagents";
 import { tool } from "langchain";
 import { afterAll, describe, expect, it } from "vitest";
@@ -37,6 +37,7 @@ const SKILL = readFileSync(path.join(SKILLS, "watch-mode/SKILL.md"), "utf8");
 const OWN_TOOLS = [
   "deployment_facts",
   "what_changed",
+  "incident_file",
   "list_findings",
   "acknowledge_finding",
   "snooze_finding",
@@ -72,15 +73,6 @@ const WITHHELD = [
   "local_server",
   "cluster_metrics",
 ];
-
-describe("the skill's two lists", () => {
-  it("names every tool that is registered, and among the scheduled exclusions every one a watch run is not given", () => {
-    const r7 = /\*\*R7\. The live list wins\.\*\* ([^\n]*)/.exec(SKILL)![1]!;
-    const scheduled = /^\*\*Scheduled runs\.\*\*[^\n]*/m.exec(SKILL)![0];
-    expect(OFFERED.filter((name) => !r7.includes(`\`${name}\``))).toEqual([]);
-    expect(WITHHELD.filter((name) => !scheduled.includes(`\`${name}\``))).toEqual([]);
-  });
-});
 
 const roots: string[] = [];
 afterAll(() => {
@@ -151,7 +143,7 @@ describe("the tools a run binds", () => {
     const { main } = await run({ kind, workId: "w" });
 
     expect(main).toEqual(expectedWatchTools);
-    for (const kept of ["deployment_facts", "what_changed", "list_findings", "propose_write", "read_file", "grep", "task", "recall_preferences", "mongodb__explain", "mongodb__aggregate", "search_knowledge"]) {
+    for (const kept of ["incident_file", "deployment_facts", "what_changed", "list_findings", "propose_write", "read_file", "grep", "task", "recall_preferences", "mongodb__explain", "mongodb__aggregate", "search_knowledge"]) {
       expect(main, kept).toContain(kept);
     }
   });
@@ -163,10 +155,11 @@ describe("the tools a run binds", () => {
     expect(helper).toEqual(expect.arrayContaining(["deployment_facts", "list_findings", "read_file", "grep", "mongodb__aggregate"]));
   });
 
-  it("keeps every tool in a chat run and in its helper", async () => {
+  it("keeps every tool but the incident file in a chat run and in its helper", async () => {
     const { main, helper } = await run({ kind: "chat", workId: "w" });
 
-    expect(main).toEqual([...OFFERED, ...FILE_AND_HELPER_TOOLS].sort());
+    expect(main).toEqual([...OFFERED.filter((name) => name !== "incident_file"), ...FILE_AND_HELPER_TOOLS].sort());
+    expect(helper).not.toContain("incident_file");
     expect(helper).toEqual(expect.arrayContaining(["mongodb__find", "mongodb__count", "web_search", "recall_memory"]));
   });
 
@@ -176,12 +169,16 @@ describe("the tools a run binds", () => {
     expect(main).toEqual(expectedWatchTools);
   });
 
-  it("binds in a scheduled run every tool the skill names, but those it says such a run is not offered", async () => {
+  // `incident_file` is the incident file's own tool: until the agent registers it, this names it as missing.
+  it("binds in a scheduled run every tool the skill names to it, and offers the chat-only ones to a chat run", async () => {
     // Words the skill writes in backticks that name a field, not a tool.
     const fields = ["secs_running"];
-    const named = [...new Set([...SKILL.matchAll(/`(mongodb__[a-z_]+|[a-z]+(?:_[a-z]+)+|grep|task)`/g)].map((match) => match[1]!))].filter((name) => !fields.includes(name));
-    const { main } = await run({ kind: "alert_delta", workId: "w" });
+    const namedIn = (text: string) => [...new Set([...text.matchAll(/`(mongodb__[a-z_]+|[a-z]+(?:_[a-z]+)+|grep|task)`/g)].map((match) => match[1]!))].filter((name) => !fields.includes(name));
+    const scheduled = await run({ kind: "alert_delta", workId: "w" });
+    const chat = await run({ kind: "chat", workId: "w" });
 
-    expect(named.filter((name) => !main.includes(name)).sort()).toEqual([...WITHHELD].sort());
+    expect(namedIn(SKILL)).toEqual(expect.arrayContaining(["mongodb__find", "mongodb__count"]));
+    expect(namedIn(SKILL).filter((name) => name !== "incident_file" && !chat.main.includes(name))).toEqual([]);
+    expect(namedIn(forScheduledRun(SKILL)).filter((name) => !scheduled.main.includes(name))).toEqual([]);
   });
 });

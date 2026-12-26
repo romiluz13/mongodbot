@@ -17,7 +17,7 @@
 // Adapted from mongodb/agents at 9a5ed12:
 // agents/atlas-explorer/src/agent_atlas_explorer/main.test.ts
 
-import { AIMessage, HumanMessage as HumanMessageValue, type HumanMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage as HumanMessageValue, SystemMessage, type HumanMessage } from "@langchain/core/messages";
 import { runWithCallAbortSignal, runWithExecutionContext } from "@mongodb-js/agent-engine-runner-shared";
 import {
   MemorySaver,
@@ -268,6 +268,7 @@ describe("MongoDBot graph assembly", () => {
           { name: "deployment_facts" },
           { name: "recently_told" },
           { name: "what_changed" },
+          { name: "incident_file" },
           { name: "list_ping_record" },
           { name: "forget_ping_record" },
           { name: "propose_write" },
@@ -347,7 +348,7 @@ describe("MongoDBot graph assembly", () => {
     const scope = helper!.middleware.find((item) => item.name === "watchToolScope")!;
     const bound = (kind: string) =>
       runWithExecutionContext({ executionId: "e", payload: { payload: { kind } } } as never, () =>
-        scope.wrapModelCall({ state: { messages: [new HumanMessageValue("HELPER look")] }, tools: [{ name: "mongodb__find" }, { name: "read_file" }] }, (request) => request.tools.map((tool) => tool.name)),
+        scope.wrapModelCall({ state: { messages: [new HumanMessageValue("HELPER look")] }, systemMessage: new SystemMessage("Rules."), tools: [{ name: "mongodb__find" }, { name: "read_file" }] }, (request) => request.tools.map((tool) => tool.name)),
       );
 
     expect(bound("alert_delta")).toEqual(["read_file"]);
@@ -424,6 +425,7 @@ describe("MongoDBot graph assembly", () => {
       "deployment_facts",
       "recently_told",
       "what_changed",
+      "incident_file",
       "list_ping_record",
       "forget_ping_record",
       "propose_write",
@@ -458,6 +460,7 @@ describe("MongoDBot graph assembly", () => {
       "deployment_facts",
       "recently_told",
       "what_changed",
+      "incident_file",
       "list_ping_record",
       "forget_ping_record",
       "propose_write",
@@ -567,6 +570,7 @@ describe("MongoDBot graph assembly", () => {
       "cluster_metrics",
       "deployment_facts",
       "forget_ping_record",
+      "incident_file",
       "list_findings",
       "list_knowledge_sources",
       "list_ping_record",
@@ -679,6 +683,7 @@ describe("MongoDBot graph assembly", () => {
         "deployment_facts",
         "forget_ping_record",
         "forget_preference",
+        "incident_file",
         "list_findings",
         "list_knowledge_sources",
         "list_ping_record",

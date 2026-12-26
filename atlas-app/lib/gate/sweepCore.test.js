@@ -793,3 +793,18 @@ test("the sweep tells its findings before it reads logs for follow-ups", async (
   assert.ok(tick.workId, JSON.stringify(tick));
   assert.deepStrictEqual(callsBefore, [1, NOON]);
 });
+
+test("the sweep keeps the owner's workload card for the fact sheet, and empties it once the card is gone", async () => {
+  const workload = { critical: ["orders"], batch: [{ name: "nightly-import", days: ["Mon", "Tue"], start: "02:00", end: "03:00" }, { name: "sync", start: "23:00", end: "01:00" }], targets: [{ namespace: "shop.orders", ms: 50 }] };
+  const h = harness({ config: { workload } });
+  const kept = () => h.collections.gateState.docs.filter((doc) => doc._id === "facts:workload").map((doc) => doc.lines);
+  await h.sweep();
+  assert.deepStrictEqual(kept(), [["critical collections: orders", "latency targets: shop.orders 50 ms", "batch window nightly-import: Mon, Tue 02:00 to 03:00 UTC+2", "batch window sync: every day 23:00 to 01:00 UTC+2"]]);
+  delete h.deps.config.workload;
+  h.advance(30 * MIN);
+  await h.sweep();
+  assert.deepStrictEqual(kept(), [[]]);
+  const never = harness();
+  await never.sweep();
+  assert.strictEqual(never.collections.gateState.docs.some((doc) => doc._id === "facts:workload"), false);
+});

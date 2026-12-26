@@ -13,6 +13,7 @@ exports = async function() {
     sweepTicks: db.collection("sweepTicks"),
     work: db.collection("work"),
     writeApprovals: db.collection("write_approvals"),
+    incidents: db.collection("incidents"),
     followUps: db.collection("follow_ups"),
   };
   const outbox = db.collection("outbox");
@@ -76,6 +77,7 @@ exports = async function() {
     localRunner: gate.isLocalRunner(context.values.get("agentEngineClientId")),
     runner: context.runner && context.runner.records,
     now: () => Date.now(),
+    clock: { setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout },
     sha256Hex: (text) => crypto.createHash("sha256").update(text).digest("hex"),
     startRun: invokeClient.startRun,
     emitNotice: async (notice) => {

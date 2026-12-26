@@ -1,0 +1,10 @@
+5b1f887a9138416870f64ba2fe21602e4a59cfa7  agents/openai.yaml
+a600a8e3559aedf46db50830b2d6554e3f38d496  docs/design.md
+b46144c425a850d202852cc0055693c14f61c01b  gateway/explain.py
+0aa440a2dc4b1b063fb77f83ed78f03d80bfa443  gateway/referee.py
+2000dc721459ff2f012b2352474106107f0f3e7c  gateway/score.py
+a8966178a18367482f3d508c9620162e0a4e4a66  gateway/shapes.py
+1231a0177c5f0248b99f944e87abb83b2d52e3c8  gateway/slowlog.py
+01e850276bf5a4ceca17bd539406f5e3e4313d94  gateway/survey.py
+0dd306eac5e29e804fb4ecb12f43f8d441118f94  LICENSE
+0b2605e2e9ed16e75bb68afbabc2086bdf3f2da0  SKILL.md

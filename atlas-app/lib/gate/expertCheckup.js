@@ -3,6 +3,8 @@
 const { localDate } = require("./gateCore");
 const { WATCH_USER_ID, startWake, uncertainCauseText, notAdmittedReasonKey } = require("./wake");
 const { notAdmittedWhy } = require("./findingsTell");
+const { ledgerIncident } = require("./incidentFile");
+const { adviceOf, keepDeclinedBasis, readLedger } = require("./adviceLedger");
 
 // One topic a day from Sunday to Wednesday, by the local weekday (0 is Sunday).
 const TOPICS = [
@@ -11,16 +13,23 @@ const TOPICS = [
   { id: "search", name: "search and vector search" },
   { id: "connections", name: "connections and cluster setup" },
 ];
-const LINES = 3;
-const LINE_CHARS = 280;
-const NOTHING = /^no improvement/i;
 
 const nameOf = (id) => TOPICS.filter((topic) => topic.id === id)[0].name;
+
+// Every daily review, also on a day with no topic; the checkup itself does not depend on it.
+async function keepBasis(collections, at) {
+  try {
+    await keepDeclinedBasis(collections, at);
+  } catch (err) {
+    // The ledger then says that a card was declined, without what changed since.
+  }
+}
 
 // A scheduled run that compares the deployment with MongoDB's own guidance, only where the owner chose it in setup.
 async function startCheckup(deps, config, at) {
   if (!config.expertCheckup) return null;
   const { collections } = deps;
+  await keepBasis(collections, at);
   const today = localDate(at, config);
   const topic = TOPICS[today.getUTCDay()];
   if (!topic) return null;
@@ -31,7 +40,7 @@ async function startCheckup(deps, config, at) {
   const budget = await collections.gateState.findOne({ _id: "budget:" + day });
   if (config.dailyBudget - (budget ? budget.used : 0) < 2) return null;
   const sessionId = "session-checkup-" + day;
-  const payload = { kind: "expert_checkup", topic: topic.id, groupId: config.groupId, clusterName: config.clusterName };
+  const payload = { kind: "expert_checkup", topic: topic.id, groupId: config.groupId, clusterName: config.clusterName, incident: await ledgerIncident(deps, () => readLedger(collections, topic.id, config, at), at) };
   const line = "Weekly checkup: " + topic.name;
   const work = { kind: "findings_delta", checkup: topic.id, status: "pending", userId: WATCH_USER_ID, sessionId, alertLine: line, payload, createdAt: new Date(at) };
   const claim = await collections.work.updateOne({ _id: workId }, { $setOnInsert: work }, { upsert: true });
@@ -57,13 +66,7 @@ async function startCheckup(deps, config, at) {
 async function readCheckup(collections, since) {
   const rows = await collections.work.find({ checkup: { $in: TOPICS.map((topic) => topic.id) }, status: "succeeded", succeededAt: { $gt: new Date(since) } }).toArray();
   const newest = rows.sort((a, b) => b.succeededAt.getTime() - a.succeededAt.getTime())[0];
-  if (!newest || !newest.result || newest.result.kind !== "finding" || NOTHING.test(newest.result.summary.trim())) return null;
-  const lines = newest.result.summary
-    .split("\n")
-    .map((text) => text.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").replace(/\s+/g, " ").trim())
-    .filter((text) => text !== "")
-    .slice(0, LINES)
-    .map((text) => (text.length > LINE_CHARS ? text.slice(0, LINE_CHARS - 3) + "..." : text));
+  const lines = newest ? adviceOf(newest) : [];
   return lines.length === 0 ? null : { id: newest._id, name: nameOf(newest.checkup), lines };
 }
 

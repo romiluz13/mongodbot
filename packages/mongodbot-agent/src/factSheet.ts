@@ -16,7 +16,7 @@
 
 /**
  * What MongoDBot reads from its own database for a run: the deployment fact
- * sheet (what its scheduled watch already measured, one text of at most 5200
+ * sheet (what its scheduled watch already measured, one text of at most 5400
  * characters) and what it recently sent without being asked. Neither reads the
  * watched deployment or writes anything.
  *
@@ -33,14 +33,14 @@ import { z } from "zod/v4";
 
 import { RUN_KIND_LINES, RUN_MARKER, SCHEDULED_KINDS } from "./chatRun.js";
 import { chatOpening, expertCalls, scheduledOpening } from "./expertOpening.js";
-import { DEPLOYMENT_FACTS_TOOL, WHAT_CHANGED_TOOL } from "./factTools.js";
+import { DEPLOYMENT_FACTS_TOOL, INCIDENT_FILE_TOOL, WHAT_CHANGED_TOOL } from "./factTools.js";
 import { refusal, type FindingsToolHost } from "./findingsTools.js";
 import { MEMORY_CONTEXT_TOOL, RECENTLY_TOLD_TOOL } from "./memoryTools.js";
 import { localStamp, resolveOwner, type Owner } from "./owner.js";
 import { SAVED_PREFERENCES_TOOL } from "./preferenceTools.js";
 
 export { DEPLOYMENT_FACTS_TOOL, WHAT_CHANGED_TOOL } from "./factTools.js";
-export const SHEET_LIMIT = 5200;
+export const SHEET_LIMIT = 5400;
 
 /** The one database operation the sheet uses. */
 export interface FactsDatabase {
@@ -60,7 +60,7 @@ export interface FactSheetOptions {
   readonly owner?: Owner;
 }
 
-type Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -76,7 +76,7 @@ const ADVISOR = "daily";
 const GATE = "every 5 min";
 
 /** The most characters each section's lines may take; findings take the rest. */
-const BOUNDS = { blind: 240, vitals: 480, checks: 140, events: 180, proposals: 180 } as const;
+const BOUNDS = { blind: 240, vitals: 540, checks: 140, events: 180, proposals: 180 } as const;
 
 /** The stored fact sections, in sheet order: the detector that writes each, how often, and its bound. */
 const FACT_SECTIONS = [
@@ -94,12 +94,15 @@ const FACT_SECTIONS = [
   { detector: "backups", title: "Backup snapshots", cadence: SWEEP, bound: 200 },
 ] as const;
 
-const isRow = (value: unknown): value is Row => value !== null && typeof value === "object";
-const rowsOf = (value: unknown): Row[] => (Array.isArray(value) ? value.filter(isRow) : []);
+/** The owner's workload gives way first: it takes at most `bound`, and one line saying so while findings would keep under `findings`. */
+const WORKLOAD = { title: "Owner's workload (context, makes nothing less severe)", bound: 400, least: 60, findings: 400 } as const;
+
+export const isRow = (value: unknown): value is Row => value !== null && typeof value === "object";
+export const rowsOf = (value: unknown): Row[] => (Array.isArray(value) ? value.filter(isRow) : []);
 
 /** A stored string stays on its own line, whatever a name or comment in it holds. */
-const flat = (value: unknown): string => String(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ");
-const clip = (text: string, limit: number): string => (text.length <= limit ? text : `${text.slice(0, Math.max(limit - 3, 0))}...`);
+export const flat = (value: unknown): string => String(value ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ");
+export const clip = (text: string, limit: number): string => (text.length <= limit ? text : `${text.slice(0, Math.max(limit - 3, 0))}...`);
 
 /** One line naming as many unreadable sources as fit, then a count of the others. */
 function spotNames(sources: string[], bound: number): string[] {
@@ -122,7 +125,10 @@ function fit(lines: string[], bound: number, note: (kept: number) => string, els
 }
 
 const countNote = (total: number) => (kept: number) => `(+${total - kept} more not shown)`;
-const bounded = (lines: string[], bound: number) => fit(lines, bound, countNote(lines.length));
+export const bounded = (lines: string[], bound: number) => fit(lines, bound, countNote(lines.length));
+
+export const zoneLine = (owner: Owner): string =>
+  `A time marked ${owner.zoneLabel} below is already in that zone${owner.timeZone === "UTC" ? "" : ", not UTC"}: quote it unchanged.`;
 
 // Lazy like the findings tools: the driver connects on first use.
 function openDriverDatabase(uri: string, database: string): FactsDatabase {
@@ -133,7 +139,7 @@ function openDriverDatabase(uri: string, database: string): FactsDatabase {
 async function readRecord(db: FactsDatabase, now: number) {
   const find = (name: string, filter: Row, limit: number, sort?: Record<string, 1 | -1>) =>
     db.collection(name).find(filter, { limit, ...(sort ? { sort } : {}) }).toArray();
-  const stateIds = ["sweep", "vitals", "checks", "blind:gate", "blind:sweep", "blind:advisor", ...FACT_SECTIONS.map((section) => `facts:${section.detector}`)];
+  const stateIds = ["sweep", "vitals", "checks", "blind:gate", "blind:sweep", "blind:advisor", "facts:workload", ...FACT_SECTIONS.map((section) => `facts:${section.detector}`)];
   const [findings, events, state, advisor, proposals] = await Promise.all([
     find("findings", { state: { $in: [...UNRESOLVED] } }, 500, { lastSeen: -1 }),
     find("findings", { detector: "events", lastSeen: { $gte: new Date(now - EVENT_WINDOW_MS) } }, 100, { lastSeen: -1 }),
@@ -156,7 +162,9 @@ function render(record: Awaited<ReturnType<typeof readRecord>>, now: number, own
     const text = stamp(value);
     return text === null ? "never read" : `section read ${text}`;
   };
-  const header = (title: string, at: unknown, cadence: string) => `## ${title} | ${read(at)} | ${cadence}`;
+  // The schedule alone would call a section fresh whose daily read has failed since.
+  const ageOf = (at: Date) => (now - at.getTime() <= DAY_MS ? "daily read, up to 24 h old" : "daily read, more than 24 h old");
+  const header = (title: string, at: unknown, cadence: string) => `## ${title} | ${read(at)} | ${cadence === ADVISOR && at instanceof Date ? ageOf(at) : cadence}`;
   const checkedAt = (at: unknown) => {
     const text = stamp(at);
     return text === null ? "never checked" : `checked ${text}`;
@@ -210,15 +218,15 @@ function render(record: Awaited<ReturnType<typeof readRecord>>, now: number, own
       : spotNames(spots.map((spot) => flat(spot["source"])), BOUNDS.blind);
 
   const vitals = record.state("vitals");
+  // A vitals finding is named vitals:<cluster>:<check>.
+  const abnormal = new Set(record.findings.map((finding) => flat(finding["_id"])).filter((id) => id.startsWith("vitals:")).map((id) => id.split(":").at(-1)!));
   const checks = record.state("checks");
   const checkDocs = ["backups", "hosts"].map((name) => [name, isRow(checks[name]) ? (checks[name] as Row) : undefined] as const);
-  const checkLines = checkDocs.flatMap(([name, doc]) => {
-    if (!doc) return [];
-    const items = rowsOf(doc["items"]);
-    return items.length === 0
-      ? [`- ${name}: nothing passed at the last check: it failed or found a problem (see findings and blind spots)`]
-      : items.map((item) => clip(`- ${flat(item["label"])} ${flat(item["value"])}`, 120));
-  });
+  const checked = checkDocs.flatMap(([name, doc]) => (doc === undefined ? [] : [{ name, items: rowsOf(doc["items"]) }]));
+  const checkLines = [
+    ...checked.filter(({ items }) => items.length === 0).map(({ name }) => `- ${name}: nothing passed at the last check: it failed or found a problem (see findings and blind spots)`),
+    ...checked.flatMap(({ items }) => items.map((item) => clip(`- ${flat(item["label"])} ${flat(item["value"])}`, 120))),
+  ];
 
   const eventLines = record.events.map((event) => clip(`- ${flat(event["severity"])}, ${flat(event["state"])}: ${flat(event["title"])}`, 160));
   // Never the model-written effect: in a later run it would be citable as a measurement.
@@ -228,11 +236,19 @@ function render(record: Awaited<ReturnType<typeof readRecord>>, now: number, own
     return clip(`- ${flat(proposal["_id"])} ${flat(proposal["status"])} ${flat(proposal["tool"])}${database} (proposed ${stamp(proposal["proposedAt"]) ?? "at an unknown time"})`, 190);
   });
 
+  const workloadSection = (room: number): string[] => {
+    const kept = record.state("facts:workload");
+    const lines = (Array.isArray(kept["lines"]) ? (kept["lines"] as unknown[]) : []).map((line) => `- ${clip(flat(line), 200)}`);
+    const heading = header(WORKLOAD.title, kept["at"], SWEEP);
+    const bound = Math.min(WORKLOAD.bound, room - WORKLOAD.findings - heading.length - 2);
+    if (lines.length === 0) return [];
+    return bound < WORKLOAD.least ? ["## Owner's workload", "- not shown, for lack of room"] : [heading, ...bounded(lines, bound)];
+  };
   const section = (title: string, lines: string[], empty: string) => [title, ...(lines.length > 0 ? lines : [empty])];
   const after = [
-    section(`## Blind spots | ${watchedAt(gateSpots.length > 0 ? [by(record.state("blind:gate")["at"], `the gate (${GATE})`)] : [])}`, bounded(spotLines, BOUNDS.blind), "- none recorded"),
-    section(header("Vitals", vitals["at"], SWEEP), bounded(vitalsLines(vitals, record.earlier, stamp), BOUNDS.vitals), "- nothing stored yet"),
+    section(header("Vitals", vitals["at"], SWEEP), bounded(vitalsLines(vitals, record.earlier, stamp, abnormal), BOUNDS.vitals), "- nothing stored yet"),
     section(`## Backup and node checks | ${checkedAt(latest(checkDocs.map(([, doc]) => doc?.["at"])))} | ${SWEEP}`, bounded(checkLines, BOUNDS.checks), "- nothing stored yet"),
+    section(`## Blind spots | ${watchedAt(gateSpots.length > 0 ? [by(record.state("blind:gate")["at"], `the gate (${GATE})`)] : [])}`, bounded(spotLines, BOUNDS.blind), "- none recorded"),
     section(header("Atlas events, last 7 days", isRow(sweep["events"]) ? (sweep["events"] as Row)["lastReadAt"] : undefined, SWEEP), bounded(eventLines, BOUNDS.events), "- none recorded"),
     section(header("Pending write proposals", new Date(now), "live record"), bounded(proposalLines, BOUNDS.proposals), "- none waiting"),
     // Most owners have no follow-up and no weekly update, and an empty section would take room from the findings.
@@ -246,27 +262,32 @@ function render(record: Awaited<ReturnType<typeof readRecord>>, now: number, own
 
   const title = `## Findings: ${UNRESOLVED.map((state) => `${count(state)} ${state}`).join(", ")} | ${watchedAt()}`;
   const zone = [
-    `A time marked ${owner.zoneLabel} below is already in that zone${owner.timeZone === "UTC" ? "" : ", not UTC"}: quote it unchanged.`,
+    zoneLine(owner),
     "A heading's time is when that section was read, never when anything under it happened: an event, a finding or a proposal has only the times its own line names.",
   ].join("\n");
   const room = SHEET_LIMIT - after.length - title.length - zone.length - 3;
-  return [zone, ...section(title, fit(findingLines, room, findingsNote), "- none recorded"), after].join("\n");
+  const workload = workloadSection(room);
+  const taken = workload.length === 0 ? 0 : workload.join("\n").length + 1;
+  return [zone, ...section(title, fit(findingLines, room - taken, findingsNote), "- none recorded"), after, ...workload].join("\n");
 }
 
 const suffixed = (key: string, unit: string) => (vitals: Row) => number(vitals[key], (value) => `${value}${unit}`);
 
-/** Each vitals line: the value as a week-old one is quoted, and the line around today's. */
-const VITALS: readonly (readonly [value: (vitals: Row) => string | null, line: (value: string, vitals: Row) => string])[] = [
+// vitalsDetector.js takes these three from 4 hours of points; the others are the newest point.
+const AVERAGE = ", 4 h average";
+
+/** Each vitals line: the value as a week-old one is quoted, the line around today's, and the checks whose finding is about it. */
+const VITALS: readonly (readonly [value: (vitals: Row) => string | null, line: (value: string, vitals: Row) => string, checks?: readonly string[]])[] = [
   [(v) => text(v["tier"], (tier) => tier), (value) => `tier ${value}`],
-  [suffixed("memoryPercent", "%"), (value) => `memory ${value}`],
-  [suffixed("projectedPercent", "%"), (value, v) => `projected memory at ${flat(v["lowerTier"])} ${value}`],
-  [suffixed("connections", ""), (value, v) => `connections ${value}${typeof v["maxConnections"] === "number" ? ` of ${v["maxConnections"]}` : ""} per node`],
-  [suffixed("diskPercent", "%"), (value) => `disk ${value} full`],
-  [suffixed("cpuPercent", "%"), (value) => `CPU ${value}`],
-  [(v) => targeting(v, ["", ""]), (_, v) => `query targeting ${targeting(v, [" index keys", " documents"])} scanned per returned`],
-  [suffixed("replicationLagSeconds", " s"), (value) => `replication lag ${value}`],
-  [suffixed("oplogWindowHours", " h"), (value) => `oplog window ${value}`],
-  [suffixed("cacheFillPercent", "%"), (value) => `WiredTiger cache ${value} full`],
+  [suffixed("memoryPercent", "%"), (value) => `memory ${value}${AVERAGE}`],
+  [suffixed("projectedPercent", "%"), (value, v) => `projected memory at ${flat(v["lowerTier"])} ${value}${AVERAGE}`, ["downscale_blocked"]],
+  [suffixed("connections", ""), (value, v) => `connections ${value}${typeof v["maxConnections"] === "number" ? ` of ${v["maxConnections"]}` : ""} per node`, ["connections"]],
+  [suffixed("diskPercent", "%"), (value) => `disk ${value} full`, ["disk"]],
+  [suffixed("cpuPercent", "%"), (value) => `CPU ${value}${AVERAGE}`],
+  [(v) => targeting(v, ["", ""]), (_, v) => `query targeting ${targeting(v, [" index keys", " documents"])} scanned per returned`, ["targeting_objects", "targeting_scanned"]],
+  [suffixed("replicationLagSeconds", " s"), (value) => `replication lag ${value}`, ["replication_lag"]],
+  [suffixed("oplogWindowHours", " h"), (value) => `oplog window ${value}`, ["oplog_window"]],
+  [suffixed("cacheFillPercent", "%"), (value) => `WiredTiger cache ${value} full`, ["cache_fill"]],
 ];
 
 function text(value: unknown, line: (value: string) => string): string | null {
@@ -285,8 +306,10 @@ function targeting(vitals: Row, [keys, documents]: readonly [string, string]): s
   return parts.length === 0 ? null : parts.join(", ");
 }
 
-function vitalsLines(vitals: Row, earlier: Row | undefined, stamp: (value: unknown) => string | null): string[] {
-  const lines = VITALS.flatMap(([value, line]) => {
+/** The lines of today's vitals, those with an unresolved finding (`abnormal`, by check) first. */
+function vitalsLines(vitals: Row, earlier: Row | undefined, stamp: (value: unknown) => string | null, abnormal: ReadonlySet<string>): string[] {
+  const isAbnormal = ([, , checks = []]: (typeof VITALS)[number]) => checks.some((check) => abnormal.has(check));
+  const lines = [...VITALS.filter(isAbnormal), ...VITALS.filter((vital) => !isAbnormal(vital))].flatMap(([value, line]) => {
     const today = value(vitals);
     if (today === null) return [];
     const was = earlier ? value(earlier) : null;
@@ -337,6 +360,13 @@ const CHANGED_LINE = 220;
 const CHANGED_NOTE =
   "MongoDBot's own record of what changed, oldest first. A finding's time is when MongoDBot's check saw it, which can be up to a day after it began. The order in time is not a cause: name a change as the cause only as INFERRED, with what would disprove it.";
 
+/** Which index a card is about: the name it drops, or the keys it builds without a partial filter's values. */
+function indexOf(args: Row): string {
+  if (typeof args["indexName"] === "string") return clip(flat(args["indexName"]), 80);
+  const keys = rowsOf(args["definition"]).map((entry) => (isRow(entry["keys"]) ? Object.entries(entry["keys"]).map(([field, order]) => `${flat(field)} ${flat(order)}`).join(", ") : ""));
+  return clip(keys.filter((text) => text !== "").join("; "), 80);
+}
+
 async function readChanged(db: FactsDatabase, now: number, hours: number, owner: Owner): Promise<string> {
   const since = new Date(now - hours * HOUR_MS);
   const newest = (name: string, field: string, filter: Row = {}) => db.collection(name).find({ ...filter, [field]: { $gte: since } }, { sort: { [field]: -1 }, limit: CHANGED_READ }).toArray();
@@ -344,7 +374,7 @@ async function readChanged(db: FactsDatabase, now: number, hours: number, owner:
     newest("findings", "firstSeen", { detector: { $nin: ["events"] } }),
     newest("findings", "resolvedAt", { detector: { $nin: ["events"] } }),
     newest("findings", "lastSeen", { detector: "events" }),
-    newest("write_approvals", "decidedAt", { status: { $in: ["executed", "failed"] } }),
+    newest("write_approvals", "decidedAt", { status: { $in: ["executed", "failed", "rejected"] } }),
     newest("maintenance_runs", "finished", { applied: true }),
   ]);
   const titleOf = (finding: Row) => flat(finding["title"]).replace(/ Fix: .*$/, "");
@@ -359,12 +389,14 @@ async function readChanged(db: FactsDatabase, now: number, hours: number, owner:
     ...decided.map((card) => {
       const parts = [isRow(card["target"]) ? card["target"]["database"] : undefined, isRow(card["arguments"]) ? card["arguments"]["collection"] : undefined];
       const where = parts.filter((part) => typeof part === "string" && part !== "").map(flat).join(".");
-      return [card["decidedAt"], `approved change ${flat(card["tool"])}${where === "" ? "" : ` on ${where}`}: ${flat(card["status"])}`] as const;
+      const index = isRow(card["arguments"]) ? indexOf(card["arguments"]) : "";
+      const change = `change ${flat(card["tool"])}${where === "" ? "" : ` on ${where}`}${index === "" ? "" : ` (${index})`}`;
+      return [card["decidedAt"], card["status"] === "rejected" ? `proposed ${change}: declined by ${owner.name}, so it did not run` : `approved ${change}: ${flat(card["status"])}`] as const;
     }),
     ...updates.map((run) => [run["finished"], `MongoDBot's update of its own software: ${flat(run["outcome"])}`] as const),
   ].sort(([a], [b]) => (b as Date).getTime() - (a as Date).getTime());
   const window = `the last ${hours} hour${hours === 1 ? "" : "s"}`;
-  if (all.length === 0) return JSON.stringify({ found: false, message: `MongoDBot recorded no change in ${window}. A change nothing watches for is not in this record.` });
+  if (all.length === 0) return JSON.stringify({ found: false, message: `MongoDBot recorded no change in ${window}. A change since its last check, or one that nothing watches for, is not in this record.` });
   const changes: { at: string; what: string }[] = [];
   let room = CHANGED_CHARACTERS;
   for (const [when, what] of all) {
@@ -420,7 +452,7 @@ export function registerFactSheetTool(app: FindingsToolHost, options: FactSheetO
     name: WHAT_CHANGED_TOOL,
     onUnknownOutcome: "rerun",
     description:
-      "What changed on the watched deployment in the last hours (1 to 168, 24 when not given), in time order: findings opened and resolved, Atlas events, approved changes that ran and MongoDBot's own updates. Read-only. MongoDBot's own record, not a new reading of the deployment.",
+      `What changed on the watched deployment in the last hours (1 to 168, 24 when not given), in time order: findings opened and resolved, Atlas events, approved changes that ran, proposed changes ${owner.name} declined and MongoDBot's own updates. Read-only. MongoDBot's own record, not a new reading of the deployment.`,
     schema: z.object({ hours: z.number().int().min(1).max(168).default(24).describe("How many hours back to look") }),
   })(async function what_changed({ hours = 24 }: { hours?: number }): Promise<string> {
     return fromRecord("The record of changes", (db, at) => readChanged(db, at, hours, owner));
@@ -448,7 +480,8 @@ function recallQuery(opener: HumanMessage, owner: Owner): string {
 /**
  * Starts every run with the reads no model is asked to think of, as one AI
  * message and a jump to the tool node, so each is a tool activity like any the
- * model asks for (durable, traced and wrapped): the `deployment_facts` sheet,
+ * model asks for (durable, traced and wrapped): for a scheduled run what
+ * MongoDBot already knew when it started it (`incident_file`), the `deployment_facts` sheet,
  * in a chat a recall of what the owner asked about, in a chat and in a
  * scheduled run the preferences the owner saved, in a chat what was sent
  * unasked, for an alert what changed in the last day, and the official MongoDB skill and knowledge search that fit the
@@ -468,6 +501,7 @@ export function deploymentFactsMiddleware({
   preferences = false,
   told = false,
   changed = false,
+  incident = false,
   owner = resolveOwner(),
   expert,
 }: {
@@ -480,6 +514,8 @@ export function deploymentFactsMiddleware({
   told?: boolean;
   /** Whether `what_changed` is registered. */
   changed?: boolean;
+  /** Whether `incident_file` is registered. */
+  incident?: boolean;
   owner?: Owner;
   /** Where the official skills are, whether `search_knowledge` is registered, and the payload that names a scheduled run's subject. */
   expert?: { readonly skillFolder: string; readonly search: boolean; readonly currentPayload?: () => unknown };
@@ -501,6 +537,7 @@ export function deploymentFactsMiddleware({
         const ownChat = (opener.additional_kwargs?.[RUN_MARKER] as { kind?: unknown } | undefined)?.kind === "chat";
         const call = (prefix: string, name: string, args: Record<string, unknown> = {}) => ({ id: `${prefix}_${digest}`, name, args, type: "tool_call" as const });
         const calls = [
+          ...(incident && SCHEDULED_KINDS.has(kind) ? [call("incident", INCIDENT_FILE_TOOL)] : []),
           ...(offered ? [call("facts", DEPLOYMENT_FACTS_TOOL)] : []),
           ...(recall && ownChat ? [call("recall", MEMORY_CONTEXT_TOOL, { query: recallQuery(opener, owner) })] : []),
           // The only standing preferences a run follows; a scheduled run is never fed what the platform extracted from earlier runs, which can derive from text read off the watched cluster.

@@ -88,3 +88,42 @@ test("an empty complete answer gives no candidates", () => {
   assert.deepStrictEqual(detectSuggestedIndexes({ shapes: [], suggestedIndexes: [] }, CONFIG), { complete: true, candidates: [] });
   assert.deepStrictEqual(detectSuggestedIndexes({ suggestedIndexes: [] }, CONFIG), { complete: true, candidates: [] });
 });
+
+function several(specs) {
+  const shapes = specs.map((spec, i) => shape(1, i + 1, "shop.orders", 20 + i, 5, spec.score));
+  const suggestedIndexes = specs.map((spec, i) => Object.assign(suggestion(1, i + 1, spec.namespace || "shop.orders", [], [shapes[i].id], 1000), { index: spec.index }, spec.collation ? { collation: spec.collation } : {}));
+  return { shapes, suggestedIndexes };
+}
+const fingerprints = (body) => detectSuggestedIndexes(body, CONFIG).candidates.map((c) => c.fingerprint);
+
+test("a suggestion whose keys start a longer suggested index is no second finding: the longer one names it and takes its worst score", () => {
+  const found = detectSuggestedIndexes(several([
+    { index: [{ status: 1 }], score: 60000 },
+    { index: [{ status: 1 }, { createdAt: -1 }], score: 12000 },
+  ]), CONFIG).candidates;
+  assert.deepStrictEqual(found.map((c) => [c.fingerprint, c.severity]), [["suggested_index:shop.orders:status_1_createdAt_-1", "warn"]]);
+  assert.deepStrictEqual(found[0].evidence.alsoServes, ["{status:1}"]);
+  assert.strictEqual(found[0].evidence.inefficiencyScore, 60000);
+});
+
+test("a fully reversed start is served too, and of two single-field suggestions that serve each other one stays", () => {
+  assert.deepStrictEqual(fingerprints(several([{ index: [{ a: -1 }, { b: 1 }], score: 20000 }, { index: [{ a: 1 }, { b: -1 }, { c: 1 }], score: 20000 }])), ["suggested_index:shop.orders:a_1_b_-1_c_1"]);
+  assert.deepStrictEqual(fingerprints(several([{ index: [{ a: 1 }], score: 20000 }, { index: [{ a: -1 }], score: 20000 }])), ["suggested_index:shop.orders:a_1"]);
+});
+
+test("suggestions stay apart when the start differs in field, order, one direction, collation or collection, or a key only matches itself", () => {
+  const pairs = [
+    [{ index: [{ b: 1 }] }, { index: [{ a: 1 }, { b: 1 }] }],
+    [{ index: [{ a: 1 }, { b: -1 }] }, { index: [{ a: 1 }, { b: 1 }, { c: 1 }] }],
+    [{ index: [{ a: 1 }], collation: { locale: "fr" } }, { index: [{ a: 1 }, { b: 1 }] }],
+    [{ index: [{ a: 1 }], namespace: "shop.users" }, { index: [{ a: 1 }, { b: 1 }] }],
+    [{ index: [{ a: 1 }] }, { index: [{ a: "hashed" }, { b: 1 }] }],
+  ];
+  pairs.forEach((pair) => assert.strictEqual(fingerprints(several(pair.map((spec) => Object.assign({ score: 20000 }, spec)))).length, 2, JSON.stringify(pair)));
+});
+
+test("a finding that a longer suggestion took over closes with that reason, and any other as before", () => {
+  const { resolution } = detectSuggestedIndexes(several([{ index: [{ status: 1 }], score: 20000 }, { index: [{ status: 1 }, { createdAt: -1 }], score: 20000 }]), CONFIG);
+  assert.deepStrictEqual(resolution({ _id: "suggested_index:shop.orders:status_1" }), { observed: "covered by the suggested index {status:1, createdAt:-1}" });
+  assert.deepStrictEqual(resolution({ _id: "suggested_index:shop.orders:total_1" }), { observed: "no longer suggested" });
+});

@@ -22,7 +22,7 @@ import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, SystemMessage, ToolMessage } from "@langchain/core/messages";
 import { LLMPodInvokeRequestSchema, SecureLLMProxy, serializeInvokeLLMRequestArguments } from "@mongodb-js/agent-engine-runner-shared";
 import { READ_ONLY_MCP_TOOLS } from "@mongodbot/agent";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -202,7 +202,7 @@ describe("context editing on the request the tool pod sends", () => {
   async function boundFor(kind: string): Promise<string[]> {
     const scope = (harness.built!.options["middleware"] as { name: string; wrapModelCall: (request: unknown, handler: (request: { tools: { name: string }[] }) => unknown) => unknown }[]).find((item) => item.name === "watchToolScope")!;
     const opener = kind === "chat" ? "[chat message: end with a reply or unavailable]" : "[scheduled watch run: end with a finding or unavailable]";
-    const request = { state: { messages: [new HumanMessage(`${opener}\nlook`)] }, tools: offeredTools().map((name) => ({ name })) };
+    const request = { state: { messages: [new HumanMessage(`${opener}\nlook`)] }, systemMessage: new SystemMessage("Rules."), tools: offeredTools().map((name) => ({ name })) };
     return (await scope.wrapModelCall(request, (given) => given.tools.map((tool) => tool.name))) as string[];
   }
 

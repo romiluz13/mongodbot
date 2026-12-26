@@ -2,10 +2,12 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 
 import { BSON } from "mongodb";
 
+import { hideCommand } from "../../../atlas-app/lib/gate/dropIndexDetector.js";
 import { localStamp } from "../../../atlas-app/lib/gate/zoneTime.js";
 
 import { createGatedGate } from "./gatedGate.mjs";
 import { GATED_WRITE_TOOLS } from "./gatedScope.mjs";
+import { coversOf, dropFacts, hideFirst, judgeNewIndex, lostWithIndex, usesOf } from "./indexAdvice.mjs";
 import { createLocalGate } from "./localGate.mjs";
 import { LOCAL_ENTRIES, LOCAL_WRITE_TOOLS } from "./localScope.mjs";
 import { createMcpWriter } from "./mcpClient.mjs";
@@ -60,19 +62,6 @@ export const NAMED_BY_OWNER = {
 const dropIndexLine = ({ database, collection, indexName }) => ["drop index ", [indexName], " on ", [database, collection]];
 const CHANGES = { "update-many": " changes data", "atlas-upgrade-cluster": " spends money or creates resources", "atlas-pause-resume-cluster": " stops or starts your cluster" };
 const changes = (tool) => tool + (CHANGES[tool] ?? " removes or moves data");
-// The index properties that only the owner's own confirmation may give up (MongoDB Manual, core/indexes/index-properties).
-const lostWithIndex = ({ unique, expireAfterSeconds, sparse, partialFilterExpression, wildcardProjection, collation, key }) => {
-  const kinds = Object.values(key ?? {});
-  if (kinds.length === 0) return "an index whose description is incomplete";
-  if (unique) return "unique";
-  if (expireAfterSeconds !== undefined) return "a TTL index";
-  if (sparse) return "a sparse index";
-  if (partialFilterExpression !== undefined) return "a partial index";
-  if (collation !== undefined) return "an index with a collation";
-  if (wildcardProjection !== undefined || Object.keys(key).some((field) => field.includes("$**"))) return "a wildcard index";
-  if (kinds.includes("text")) return "a text index";
-  return kinds.some((kind) => typeof kind === "string" && kind !== "hashed") ? "a geospatial or other special index" : undefined;
-};
 // A name this short or this ordinary turns up in a sentence by chance, so it counts only between quotation marks.
 const needsQuotes = (target) => target.length < 4 || /^[\p{L}\p{M}'’-]+$/u.test(target);
 const QUOTES = [['"', '"'], ["'", "'"], ["`", "`"], ["“", "”"], ["”", "”"], ["‘", "’"], ["«", "»"], ["„", "“"], ["„", "”"]];
@@ -256,11 +245,20 @@ function summaryOf({ tool, arguments: args, preview }) {
 }
 
 // What the runner's history shows of a bound run: the batches that answered, and the one that was sent and did not.
-const FOLLOW_UP_NOTE = "MongoDBot will compare the slow queries on this collection for 24 hours before and after, and tell you in a morning brief.";
+const FOLLOW_UP_NOTE = "MongoDBot will compare this collection's queries for 24 hours before and after, and tell you in a morning brief.";
+
+// An approved drop holds the next one on its collection at most this long: longer than its sign-in, list and drop can
+// take, each cut at 30 s (mcpClient.mjs).
+const DROP_TURN_MS = 3 * 60_000;
+// How long after a drop ended its index is no cover: a node that lags may still list it, and a drop that gave no answer
+// may still land, within the 120 s the server gives an operation (mongodb-mcp-server 3.6.0).
+const DROP_SETTLES_MS = 5 * 60_000;
+
+const classicOf = ({ definition }) => (Array.isArray(definition) ? definition.find((entry) => entry?.keys && entry.type !== "search" && entry.type !== "vectorSearch") : undefined);
 
 // What atlas-app/lib/gate/followUps.js measures: a classic index in the watched database.
 function isFollowed({ tool, arguments: args }, scope) {
-  return tool === "create-index" && args.database === scope.target.databaseName && Array.isArray(args.definition) && args.definition.some((entry) => entry?.keys && entry.type !== "search" && entry.type !== "vectorSearch");
+  return tool === "create-index" && args.database === scope.target.databaseName && classicOf(args) !== undefined;
 }
 
 function progressWith(held = { done: 0, ran: 0, sending: null }, entry) {
@@ -269,7 +267,7 @@ function progressWith(held = { done: 0, ran: 0, sending: null }, entry) {
   return { ...known, sending: entry.batch };
 }
 
-const progressLine = ({ done, ran, of, total, sending }, why) => done + " of " + of + " batches ran (" + ran + " of " + total + " documents); " + (sending ? "batch " + sending + " may or may not have run" + (why ? " (" + why + ")" : "") + "; " : why ? why + "; " : "") + "the rest did not; nothing is retried. Check in the database before you ask again.";
+const progressLine = ({ done, ran, of, total, sending }, why) => done + " of " + of + " batches ran (" + ran + " of " + total + " documents); " + (sending ? "batch " + sending + " may have run in full, in part or not at all" + (why ? " (" + why + ")" : "") + "; " : why ? why + "; " : "") + "the rest did not; nothing is retried. Check in the database before you ask again.";
 
 const isPlainObject = (value) => value !== null && typeof value === "object" && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 
@@ -661,9 +659,40 @@ export function createWriteGate({ db, entryOf: catalogueEntry, scope, sentinel, 
     });
   }
 
-  // A drop of an index needs no confirmation only when the live index list shows a plain one. Resolves { spec } to
-  // let it pass, with the index as read, { reason } to refuse, or { unread } when nothing is known. A card that
-  // showed an index passes only for that same index: the drop goes by name, which another one can take.
+  // The end of the last approved drop on each collection, the indexes a drop was approved for with the time they may
+  // count as a cover again, and the uses found at Approve that a card had not shown.
+  const dropTurns = new Map();
+  const dropping = new Map();
+  const usesFound = new Map();
+  const collectionKey = ({ database, collection }) => JSON.stringify([database, collection]);
+  const indexKey = ({ database, collection }, name) => JSON.stringify([database, collection, name]);
+  const beingDropped = (args, name) => dropping.get(indexKey(args, name)) > now().getTime();
+
+  // One approved drop at a time on a collection: two indexes that cover each other would both pass a check made before
+  // either is gone.
+  async function inDropTurn(key, run) {
+    const mine = Promise.resolve(dropTurns.get(key)).then(run);
+    const turn = Promise.resolve(dropTurns.get(key)).then(() => {
+      let timer;
+      const cut = new Promise((resolve) => {
+        timer = setTimeout(resolve, DROP_TURN_MS);
+        timer.unref();
+      });
+      return Promise.race([mine.catch(() => {}), cut]).finally(() => clearTimeout(timer));
+    });
+    dropTurns.set(key, turn);
+    try {
+      return await mine;
+    } finally {
+      if (dropTurns.get(key) === turn) dropTurns.delete(key);
+    }
+  }
+
+  // A drop of an index needs no confirmation only when the live index list shows a plain one. Resolves
+  // { spec, uses, cover } to let it pass, with the index as read, { reason } to refuse, or { unread } when nothing is known. A card that
+  // showed an index passes only for that same index: the drop goes by name, which another one can take. So does one that
+  // showed a cover, which may have been dropped since. A use counted stops a drop the owner did not ask for, and one whose
+  // card showed the owner no use; none proves nothing.
   async function indexBlocked(record) {
     const { database, collection, indexName, type } = record.arguments;
     const parts = dropIndexLine(record.arguments);
@@ -686,17 +715,63 @@ export function createWriteGate({ db, entryOf: catalogueEntry, scope, sentinel, 
     }
     if (!answer.ok) return confirmed && !shown ? {} : { unread: "the indexes of " + where + " could not be read (" + maskText(String(answer.reason)).slice(0, 200) + "), so whether this is a plain one is unknown. " + ask };
     const found = answer.indexes.filter((index) => index.name === indexName);
-    const spec = found.length === 1 ? found[0].spec : undefined;
+    const spec = new Set(found.map((index) => digestOf(index.spec))).size === 1 ? found[0].spec : undefined;
+    const kept = usesFound.get(record._id);
+    // Another node may count fewer: a use this card was stopped for stays on it.
+    const read = usesOf(found);
+    const uses = spec && kept?.index === digestOf(spec) && !(read?.count >= kept.uses.count) ? kept.uses : read;
+    const covers = spec ? coversOf(indexName, spec, answer.indexes).filter((index) => !beingDropped(record.arguments, index.name)) : [];
     if (shown && (spec === undefined || digestOf(spec) !== shown)) return { reason: "the index " + maskText(String(indexName)) + " on " + where + " is not the one on this card: it was replaced or removed after the card was made" + (spec === undefined ? "" : ". It is now " + indexText(spec)) };
-    if (confirmed) return { spec };
+    const covering = record.preview?.coveredBy;
+    // A list read from a node that lags may miss an index that is there, so the card can be checked again.
+    if (covering !== undefined && beingDropped(record.arguments, covering)) return { unread: "a drop of the index " + JSON.stringify(maskText(covering)) + ", which this card names as its cover, was approved too, so it may be gone" };
+    if (covering !== undefined && !covers.some((index) => index.name === covering)) return { unread: "the index " + JSON.stringify(maskText(covering)) + ", which this card names as its cover, was not found to cover it any more" };
+    const seen = { spec, uses, cover: covers[0], sharded: found.length > 1 };
+    if (bound && spec && record.preview && uses?.count > 0 && !(record.preview.uses > 0)) {
+      usesFound.set(record._id, { index: digestOf(spec), uses });
+      return { unread: "the card showed no use of the index " + maskText(String(indexName)) + " on " + where + ", and there are now " + usesCounted(uses) };
+    }
+    if (confirmed) return seen;
     if (found.length === 0 || indexName === "_id_") return { reason: "there is no index " + maskText(String(indexName)) + " on " + where + " that can be dropped" };
     const special = found.map((index) => lostWithIndex(index.spec)).find(Boolean);
-    return special === undefined ? { spec } : { reason: "the index " + maskText(String(indexName)) + " on " + where + " is " + special + ", so only your own confirmation can drop it. " + ask };
+    if (special !== undefined) return { reason: "the index " + maskText(String(indexName)) + " on " + where + " is " + special + ", so only your own confirmation can drop it. " + ask };
+    if (bound || found.every((index) => index.spec.hidden)) return seen;
+    if (uses === null) return { unread: "the index " + maskText(String(indexName)) + " on " + where + " was read, but how often it is used could not be read. " + ask };
+    if (uses.count === 0) return seen;
+    return { reason: "the index " + maskText(String(indexName)) + " on " + where + " is in use: " + usesCounted(uses) + ". A scheduled check drops no index that is used. To see what depends on it, run " + maskText(hideCommand(record.arguments)) + " in mongosh, which hides it. " + ask };
+  }
+
+  const usesCounted = ({ count, on, since }) => count + (count === 1 ? " use" : " uses") + " counted on " + on + " since " + localStamp(since, clock);
+
+  function dropPreview({ spec, uses, cover, sharded }, args) {
+    if (spec === undefined) return { highlights: [{ label: "Index", text: "Not read: this card names it only by its name, so its uses and what covers it are unknown." }, ...(args.type === undefined || args.type === "classic" ? [hideFirst(args)] : [])] };
+    const facts = dropFacts({ spec, uses, cover, sharded, args, clock }).map(({ label, text }) => ({ label, text: maskText(text) }));
+    return { highlights: [{ label: "Index", text: indexText(spec) }, ...facts], indexDigest: digestOf(spec), uses: uses?.count ?? null, ...(cover ? { coveredBy: cover.name } : {}) };
   }
 
   function indexText(spec) {
     const special = lostWithIndex(spec);
     return maskText(JSON.stringify(spec?.key ?? {})) + (special === undefined ? "" : " (" + special + ")");
+  }
+
+  // What the live indexes say of a new one: { reason } to refuse it, or the { highlights } of its card. A list that cannot
+  // be read stops nothing: the owner is told that nobody looked.
+  async function newIndexSeen(record) {
+    const { arguments: args, target } = record;
+    if (args.definition?.length > 1) return { reason: "it asks for " + args.definition.length + " indexes, and a card takes one index at a time" };
+    const keys = classicOf(args)?.keys;
+    if (!isPlainObject(keys) || !executor?.indexes) return { highlights: [] };
+    const asked = { database: args.database, collection: args.collection, target };
+    const [read, load] = await Promise.all([executor.indexes(asked), executor.load(asked)]);
+    if (!read.ok) return { highlights: [{ label: "Existing indexes", text: "Not read (" + maskText(String(read.reason)).slice(0, 200) + "), so whether one of them already covers this is unknown." }] };
+    let byOwner = false;
+    try {
+      byOwner = Boolean(await ownBinding(record));
+    } catch (err) {
+      logger.log("write_request_lookup_error", { id: record._id, error: err?.name });
+    }
+    const judged = judgeNewIndex({ keys, indexes: read.indexes, load, args, byOwner, joinSeen: record.joinSeen === true });
+    return judged.reason ? { reason: maskText(judged.reason) } : { highlights: judged.highlights.map(({ label, text }) => ({ label, text: maskText(text) })) };
   }
 
   // A call that spends money, creates resources, may open the access list or runs on the local server: what stops it
@@ -800,7 +875,11 @@ export function createWriteGate({ db, entryOf: catalogueEntry, scope, sentinel, 
       const seen = await indexBlocked({ ...claimed, preview: null });
       if (seen.unread) throw Object.assign(new Error("unread"), { unread: seen.unread });
       if (seen.reason !== undefined) return refuseByRunner(claimed, "reviewing", seen.reason);
-      claimed = { ...claimed, preview: seen.spec === undefined ? { highlights: [{ label: "Index", text: "Not read: this card names it only by its name." }] } : { highlights: [{ label: "Index", text: indexText(seen.spec) }], indexDigest: digestOf(seen.spec) } };
+      claimed = { ...claimed, preview: dropPreview(seen, claimed.arguments) };
+    } else if (claimed.tool === "create-index") {
+      const seen = await newIndexSeen(claimed);
+      if (seen.reason !== undefined) return refuseByRunner(claimed, "reviewing", seen.reason);
+      claimed = { ...claimed, preview: { highlights: seen.highlights } };
     } else if (needsGated(claimed.tool)) {
       const seen = await gateFor(claimed.tool).inspect(claimed);
       if (seen.unread) throw Object.assign(new Error("unread"), { unread: seen.reason });
@@ -812,7 +891,7 @@ export function createWriteGate({ db, entryOf: catalogueEntry, scope, sentinel, 
     const answer = await sentinel.review({ proposal: forSentinel, entry });
     if (!answer || !["allow", "refuse"].includes(answer.verdict) || typeof answer.reason !== "string" || answer.reason === "") throw new Error("the Sentinel gave no usable verdict");
     const verdict = { verdict: answer.verdict, reason: clip(answer.reason).slice(0, 500) };
-    if (verdict.verdict === "allow" && claimed.tool === "create-index" && sampleProof) claimed = { ...claimed, preview: { highlights: [await sampleProof(claimed)] } };
+    if (verdict.verdict === "allow" && claimed.tool === "create-index" && sampleProof) claimed = { ...claimed, preview: { highlights: [...claimed.preview.highlights, await sampleProof(claimed)] } };
     const stamped = { ...verdict, at: now() };
     const digest = digestOf(decisionContent(claimed, verdict));
     const reviewed = { ...claimed, digest, sentinel: stamped };
@@ -974,8 +1053,11 @@ export function createWriteGate({ db, entryOf: catalogueEntry, scope, sentinel, 
     if (error) return error;
     running.add(id);
     try {
-      return await runApproved(id, claimed);
+      if (claimed.tool !== "drop-index") return await runApproved(id, claimed);
+      return await inDropTurn(collectionKey(claimed.arguments), () => runApproved(id, claimed));
     } finally {
+      const dropped = claimed.tool === "drop-index" && indexKey(claimed.arguments, claimed.arguments.indexName);
+      if (dropping.has(dropped)) dropping.set(dropped, now().getTime() + DROP_SETTLES_MS);
       running.delete(id);
     }
   }
@@ -1004,6 +1086,7 @@ export function createWriteGate({ db, entryOf: catalogueEntry, scope, sentinel, 
       const seen = await indexBlocked(claimed);
       if (seen.unread) return reopenAtApprove(claimed, notRead(seen.unread));
       if (seen.reason !== undefined) return refused(seen.reason);
+      dropping.set(indexKey(claimed.arguments, claimed.arguments.indexName), Infinity);
     }
     // Counted again: the collection may have changed since the card. Without a number nobody knows what it would change.
     // One sign-in and one connection serve this count, the ids it is bound to and the write.

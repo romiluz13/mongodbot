@@ -19,8 +19,8 @@
 // guardDatabaseCall and databaseAllowlistMiddleware) and clusterAllowlist.ts
 // (rejectToolCall, toolArgs). Core 0.1.4 does not export those two helpers, so
 // the small ones are written again here. The call shapes of the pipeline and explain
-// rules come from mongodb-mcp-server at 4e6b5be
-// (tools-mongodb/src/tools/read/aggregate*.ts and metadata/explain.ts).
+// rules come from mongodb-mcp-server at v3.6.0
+// (tools-mongodb/src/tools/read/aggregate*.ts and read/explain.ts).
 
 import type { BaseMessage } from "@langchain/core/messages";
 import { AIMessage, ToolMessage, createMiddleware, type AgentMiddleware } from "langchain";
@@ -57,7 +57,7 @@ import type { WatchedTarget } from "./watchedTarget.js";
 import { MONGODB_DOCS_FETCH_TOOL, WEB_SEARCH_TOOL } from "./docsAndWeb.js";
 import { GATED_WRITE_TOOLS } from "./gatedWrites.js";
 import { CLUSTER_METRICS_TOOL, LOCAL_SERVER_TOOL, LOCAL_WRITE_TOOLS } from "./localTools.js";
-import { PROPOSE_WRITE_TOOL, REMOVAL_TOOLS, WRITE_MCP_SDK_NAMES, canonicalWriteTool } from "./writeProposal.js";
+import { PROPOSE_WRITE_TOOL, REMOVAL_TOOLS, WRITE_MCP_SDK_NAMES, canonicalWriteTool, withJoinSeen } from "./writeProposal.js";
 
 export interface OperationViolation {
   readonly reason: string;
@@ -82,7 +82,8 @@ const EXPLAIN_METHOD_ARGUMENTS: ReadonlyMap<string, ReadonlySet<string>> =
 
 const MAX_DEPTH = 20;
 const EXPLAIN_TOOL = "mongodb__explain";
-// The hosted explain tool has no maxTimeMS argument, and executionStats runs the winning plan to completion.
+// The explain tool has no maxTimeMS argument, and executionStats runs the winning plan: 3.6.0 stops it after 120 seconds by
+// default, earlier releases let it run to completion, and the hosted release is not known.
 const MAX_MEASUREMENTS_PER_RUN = 3;
 const AGGREGATE_TOOL = "mongodb__aggregate";
 // The server runs each pipeline a second time to count its documents, so the byte cap bounds the result and this bounds the load.
@@ -442,33 +443,298 @@ function* readsOf(answered: readonly BaseMessage[], database: unknown, collectio
   }
 }
 
-function indexProposalViolation(input: unknown, answered: readonly BaseMessage[]): OperationViolation | undefined {
+type IndexKeys = Record<string, unknown>;
+
+// JavaScript enumerates array-index properties first, regardless of their order in the original JSON.
+const losesOrder = (keys: IndexKeys): boolean => {
+  const fields = Object.keys(keys);
+  return fields.length > 1 && fields.some((field) => String(Number(field) >>> 0) === field && Number(field) < 4294967295);
+};
+
+/**
+ * Whether the longer keys start with the shorter ones, all in the same direction or all reversed. Hashed, text and geo
+ * keys match only themselves. Ported from mongodb-diagnose at ca545e5 (gateway/referee.py covers), as is `servesEveryQuery`.
+ */
+function covers(longer: IndexKeys, shorter: IndexKeys): boolean {
+  const have = Object.entries(longer);
+  const want = Object.entries(shorter);
+  if (have.length < want.length || losesOrder(longer)) return false;
+  const reversed = new Set<boolean>();
+  for (const [at, [field, direction]] of want.entries()) {
+    const [name, other] = have[at]!;
+    if (name !== field) return false;
+    if (typeof direction === "number" && typeof other === "number") reversed.add(direction * other < 0);
+    else if (direction !== other) return false;
+  }
+  return reversed.size <= 1;
+}
+
+const isSpecialKey = (keys: IndexKeys): boolean => Object.entries(keys).some(([field, direction]) => typeof direction !== "number" || field.includes("$**"));
+
+/** No option that makes the index hold less, or order differently, than its keys say. A TTL index holds every document. */
+const servesEveryQuery = (spec: Record<string, unknown>): boolean =>
+  !spec["sparse"] && !spec["hidden"] && ["partialFilterExpression", "collation", "wildcardProjection"].every((option) => spec[option] === undefined);
+
+/**
+ * createIndex fails with IndexOptionsConflict beside an index on the same keys that differs only in being hidden,
+ * whatever the name; one that is unique, sparse, partial or has a collation or a wildcard projection is another index to it (MongoDB 9.0.9).
+ */
+const refusesTwin = (spec: Record<string, unknown>): boolean =>
+  !spec["unique"] && !spec["sparse"] && ["partialFilterExpression", "collation", "wildcardProjection"].every((option) => spec[option] === undefined);
+
+const readsIndexStats = (tool: string, args: Record<string, unknown>): boolean => {
+  const pipeline = parseJson(args["pipeline"]);
+  return tool === AGGREGATE_TOOL && Array.isArray(pipeline) && isRecord(pipeline[0]) && "$indexStats" in pipeline[0];
+};
+
+/** The options of each index by name, from this run's $indexStats reads that no later stage could have written itself. */
+function indexSpecs(answered: readonly BaseMessage[], database: string, collection: string): ReadonlyMap<string, Record<string, unknown>> {
+  const specs = new Map<string, Record<string, unknown>>();
+  for (const { tool, args, read } of readsOf(answered, database, collection)) {
+    if (!readsIndexStats(tool, args)) continue;
+    if (!(parseJson(args["pipeline"]) as unknown[]).slice(1).every((stage) => isRecord(stage) && ["$match", "$sort", "$limit"].includes(Object.keys(stage)[0]!))) continue;
+    for (const row of Array.isArray(read?.["documents"]) ? read["documents"] : []) {
+      if (isRecord(row) && typeof row["name"] === "string" && isRecord(row["spec"])) specs.set(row["name"], row["spec"]);
+    }
+  }
+  return specs;
+}
+
+interface ListedIndex {
+  readonly name: string;
+  readonly key: IndexKeys;
+}
+
+const inMongosh = (database: string, collection: string): string => `db.getSiblingDB(${JSON.stringify(database)}).getCollection(${JSON.stringify(collection)})`;
+
+/** Why an index the collection already has leaves nothing for one on these keys to do, or `undefined`. An index whose options were not read is no cover. */
+function coveredReason(keys: IndexKeys, existing: readonly ListedIndex[], specs: ReadonlyMap<string, Record<string, unknown>>, shell: string, refusedStats: boolean): string | undefined {
+  let unread: string | undefined;
+  for (const { name, key } of existing) {
+    if (!covers(key, keys)) continue;
+    const same = JSON.stringify(key) === JSON.stringify(keys);
+    const index = `Index ${JSON.stringify(name)} ${JSON.stringify(key)}`;
+    if (isSpecialKey(key) && !same) continue;
+    const spec = specs.get(name);
+    if (spec === undefined) {
+      unread ??= `${index} starts with these keys, but the index list does not say whether it is partial, sparse, hidden or has a collation, and such an index would not replace the new one. Read that with mongodb__aggregate, pipeline ${JSON.stringify([{ $indexStats: {} }, { $match: { name } }])}, wait for its answer, then propose again.`;
+    } else if (servesEveryQuery(spec)) {
+      return `${index} already starts with these keys, so it can serve the same queries. If one of them still scans, explain it: a missing index is not the cause.`;
+    } else if (!same || !refusesTwin(spec)) {
+      continue;
+    } else if (spec["hidden"]) {
+      return `${index} has the same keys and is hidden, and MongoDB refuses a second one. To use it again, the owner can run ${shell}.unhideIndex(${JSON.stringify(name)}) in mongosh. Ask why it was hidden first.`;
+    }
+  }
+  return refusedStats ? undefined : unread;
+}
+
+// Under this many documents a scan is already cheap, as mongodb-diagnose judges it (gateway/referee.py create).
+const SMALL_COLLECTION = 1000;
+// "A single collection can have no more than 64 indexes" (reference/limits).
+const MAX_INDEXES = 64;
+
+/** The documents this run last counted in a standard collection. A time series collection counts its buckets, and has no _id index. */
+function countedDocuments(answered: readonly BaseMessage[], database: string, collection: string, existing: readonly ListedIndex[]): number | undefined {
+  if (!existing.some(({ name }) => name === "_id_")) return undefined;
+  return [...readsOf(answered, database, collection)].flatMap(({ tool, args, read }) => (read === undefined ? [] : (wholeCount(tool, args, read) ?? []))).at(-1);
+}
+
+/** Whether a pipeline joins the collection, at any depth. */
+function joinsFrom(value: unknown, collection: string): boolean {
+  if (Array.isArray(value)) return value.some((item) => joinsFrom(item, collection));
+  if (!isRecord(value)) return false;
+  return Object.entries(value).some(([key, spec]) => ((key === "$lookup" || key === "$graphLookup") && isRecord(spec) && spec["from"] === collection) || joinsFrom(spec, collection));
+}
+
+/** Whether a pipeline this run ran or explained reads the collection once for each document of another one. */
+function joinedInRun(answered: readonly BaseMessage[], database: string, collection: string): boolean {
+  return callsBefore(answered, undefined).earlier.some(({ call }) => {
+    const args = parseJson(call.args);
+    if ((call.name !== AGGREGATE_TOOL && call.name !== EXPLAIN_TOOL) || !isRecord(args) || args["database"] !== database) return false;
+    const result = answered.find((message) => ToolMessage.isInstance(message) && message.tool_call_id === call.id) as ToolMessage | undefined;
+    if (result === undefined || result.status === "error") return false;
+    if (call.name === AGGREGATE_TOOL) return joinsFrom(parseJson(args["pipeline"]), collection);
+    const method = checkExplainMethod(call.name, args["method"]);
+    return !("reason" in method) && joinsFrom(parseJson(method.arguments["pipeline"]), collection);
+  });
+}
+
+/** Whether a call proposes an index on a collection that `joinedInRun` holds for. */
+function proposesJoinedIndex({ id, name, args }: ToolCall, messages: readonly BaseMessage[]): boolean {
+  const proposal = name === PROPOSE_WRITE_TOOL ? parseJson(args) : undefined;
+  if (!isRecord(proposal) || typeof proposal["tool"] !== "string" || canonicalWriteTool(proposal["tool"]) !== "create-index") return false;
+  const index = parseJson(proposal["arguments"]);
+  return isRecord(index) && joinedInRun(callsBefore(messages, id).answered, String(index["database"]), String(index["collection"]));
+}
+
+interface QueryShape {
+  readonly equal: Set<string>;
+  /** The fields it sorts by, in order, with their directions. */
+  readonly sort: Map<string, unknown>;
+  readonly range: Set<string>;
+  /** False where a part that was not read could use an index too. */
+  whole: boolean;
+}
+
+const RANGE_OPERATORS: ReadonlySet<string> = new Set(["$gt", "$gte", "$lt", "$lte", "$regex", "$ne", "$nin", "$not", "$exists", "$type", "$elemMatch", "$all", "$size", "$mod"]);
+// Up to this many values MongoDB merges the parts of a $in in sort order; one more and it sorts in memory (MongoDB 9.0.9, tutorial/equality-sort-range-guideline).
+const MAX_EQUALITY_VALUES = 200;
+
+/** Sorts a filter's fields into those tested for equality and the others, as mongodb-diagnose does at ca545e5 (gateway/shapes.py). */
+function readFilter(filter: unknown, shape: QueryShape): void {
+  if (!isRecord(filter)) return;
+  for (const [field, test] of Object.entries(filter)) {
+    if (field === "$and" && Array.isArray(test)) for (const part of test) readFilter(part, shape);
+    else if (field.startsWith("$")) shape.whole &&= field === "$comment";
+    else {
+      // A value may be an Extended JSON object, such as {"$date": ...}, which is no operator.
+      const among = isRecord(test) && Array.isArray(test["$in"]) ? test["$in"].length : 0;
+      const ranged = among > MAX_EQUALITY_VALUES || (isRecord(test) && Object.keys(test).some((name) => RANGE_OPERATORS.has(name)));
+      (ranged ? shape.range : shape.equal).add(field);
+    }
+  }
+}
+
+// Stages after the leading $match and $sort that no index of the collection could serve instead.
+const NEUTRAL_STAGES: ReadonlySet<string> = new Set(["$limit", "$skip", "$project", "$unset", "$addFields", "$set", "$count", "$lookup", "$unwind"]);
+
+/** The shape of an explained find or count, or of a pipeline's leading $match and $sort stages. */
+function queryShape({ name, arguments: args }: ExplainedMethod): QueryShape {
+  const shape: QueryShape = { equal: new Set(), sort: new Map(), range: new Set(), whole: true };
+  const sortBy = (sort: unknown) => isRecord(sort) && Object.entries(sort).forEach(([field, direction]) => shape.sort.set(field, direction));
+  if (name === "find") {
+    readFilter(parseJson(args["filter"]), shape);
+    sortBy(parseJson(args["sort"]));
+  } else if (name === "count") {
+    readFilter(parseJson(args["query"]), shape);
+  } else {
+    const pipeline = parseJson(args["pipeline"]);
+    const stages = Array.isArray(pipeline) ? (pipeline as Stage[]) : [];
+    const end = stages.findIndex((stage) => stage["$match"] === undefined);
+    const rest = end === -1 ? [] : stages.slice(end);
+    for (const stage of stages.slice(0, stages.length - rest.length)) readFilter(stage["$match"], shape);
+    sortBy(rest[0]?.["$sort"]);
+    shape.whole &&= rest.slice(rest[0]?.["$sort"] === undefined ? 0 : 1).every((stage) => NEUTRAL_STAGES.has(Object.keys(stage)[0]!));
+  }
+  return shape;
+}
+
+const ORDER_ADVICE = "If this index is for another query, propose exactly the same again.";
+
+/**
+ * What to change in the keys for one query, or `undefined` when they fit: every equality field, then the sort in its own
+ * sequence, then the ranges (tutorial/equality-sort-range-guideline; mongodb-diagnose at ca545e5, gateway/referee.py create).
+ */
+function betterKeys(keys: IndexKeys, { equal, sort, range }: QueryShape): string | undefined {
+  const fields = Object.keys(keys);
+  const place = (field: string): number => (equal.has(field) ? 0 : sort.has(field) ? 1 : range.has(field) ? 2 : 3);
+  const sorted = [...sort].filter(([field, direction]) => !equal.has(field) && typeof direction === "number");
+  const sorts = sorted.some(([field]) => field in keys);
+  const at = (rank: number) => fields.filter((field) => place(field) === rank).map((field) => [field, keys[field]]);
+  const absent = [...equal].filter((field) => !(field in keys));
+  const better = JSON.stringify(Object.fromEntries([...at(0), ...absent.map((field) => [field, 1]), ...(sorts ? sorted : []), ...at(2), ...at(3)]));
+  if (absent.length) return `A query you explained also tests ${absent.join(", ")} for equality, and this index leaves it out. With it: ${better}.`;
+  const early = fields.findIndex((field, index) => place(field) < 3 && fields.slice(index + 1).some((later) => place(later) < place(field)));
+  if (early !== -1) {
+    const first = fields[early]!;
+    const late = fields.slice(early + 1).filter((field) => place(field) < place(first));
+    const equality = late.filter((field) => equal.has(field));
+    if (equality.length) return `A query you explained tests ${equality.join(", ")} for equality, and this index puts ${first} before it. Equality fields must come first, then usually the sort and the range fields: ${better}.`;
+    return `A query you explained sorts by ${late.join(", ")}, and this index puts ${first}, a range, before it, so the sort is done in memory. The usual order is equality, sort, range: ${better}. A range that leaves few documents can go first.`;
+  }
+  const after = Object.fromEntries(Object.entries(keys).filter(([field]) => !equal.has(field)));
+  if (!sorts || covers(after, Object.fromEntries(sorted))) return undefined;
+  return `A query you explained sorts by ${JSON.stringify(Object.fromEntries(sort))}, and this index cannot give that order, so the sort is done in memory. An index gives a sort in its own sequence and directions, or fully reversed: ${better}.`;
+}
+
+/** Whether this run was already given such advice on exactly this proposal. */
+function alreadyAdvised(input: unknown, answered: readonly BaseMessage[]): boolean {
+  return callsBefore(answered, undefined).earlier.some(({ call }) => {
+    const args = parseJson(call.args);
+    if (call.name !== PROPOSE_WRITE_TOOL || !isRecord(args) || JSON.stringify(parseJson(args["arguments"])) !== JSON.stringify(input)) return false;
+    return answered.some((message) => ToolMessage.isInstance(message) && message.tool_call_id === call.id && textOf(message.content).includes(ORDER_ADVICE));
+  });
+}
+
+/** Advice on the keys when they fit none of the queries this run explained on the collection. Given once, since the index may be for another query. */
+function keyAdvice(keys: IndexKeys, input: unknown, answered: readonly BaseMessage[], database: string, collection: string): string | undefined {
+  // What a text, geo, hashed or wildcard index serves does not show in the fields of a query.
+  if (isSpecialKey(keys)) return undefined;
+  const first = Object.keys(keys)[0]!;
+  const shapes = [...readsOf(answered, database, collection)].flatMap(({ tool, args, read }) => {
+    const method = tool === EXPLAIN_TOOL && read !== undefined ? checkExplainMethod(tool, args["method"]) : undefined;
+    return method === undefined || "reason" in method ? [] : [queryShape(method)];
+  });
+  const fieldsOf = ({ equal, sort, range }: QueryShape) => [...equal, ...sort.keys(), ...range];
+  // A test on an array of documents, such as $elemMatch, can use an index on a field inside them.
+  const uses = (field: string) => field === first || first.startsWith(`${field}.`);
+  const served = shapes.filter((shape) => fieldsOf(shape).some(uses));
+  let advice: string | undefined;
+  for (const shape of served) {
+    advice = betterKeys(keys, shape);
+    if (advice === undefined) return undefined;
+  }
+  if (!served.length && shapes.some((shape) => fieldsOf(shape).length) && shapes.every(({ whole }) => whole) && !joinedInRun(answered, database, collection)) {
+    advice = `None of the queries you explained on this collection filters or sorts on ${first}, the first key of this index, so none of them would use it.`;
+  }
+  return advice === undefined || alreadyAdvised(input, answered) ? undefined : `${advice} ${ORDER_ADVICE}`;
+}
+
+/** A unique or TTL index does its work whether or not a query uses it, so no usage count can make a scheduled run drop one. */
+function dropProposalViolation(input: unknown, answered: readonly BaseMessage[]): OperationViolation | undefined {
+  const args = parseJson(input);
+  if (!isRecord(args)) return undefined;
+  const { database, collection, indexName } = args as Record<string, string>;
+  const spec = indexSpecs(answered, database!, collection!).get(indexName!);
+  const work = spec?.["unique"] ? "unique: it refuses duplicate values" : spec?.["expireAfterSeconds"] !== undefined ? "a TTL index: it deletes expired documents" : undefined;
+  return work && deny(`No card recorded. Index ${JSON.stringify(indexName)} is ${work} whether or not a query uses it. Keep it unless the owner asks to drop it.`);
+}
+
+function indexProposalViolation(input: unknown, answered: readonly BaseMessage[], fromOwnerChat: boolean): OperationViolation | undefined {
   const args = parseJson(input);
   if (!isRecord(args) || typeof args["collection"] !== "string" || typeof args["database"] !== "string") return deny("Name the database and collection for create-index.");
+  const { database, collection } = args as { database: string; collection: string };
   const definitions = args["definition"];
-  if (!Array.isArray(definitions) || !definitions.length) return deny("Give the ordered index definition for create-index.");
+  // The tool refuses two (mongodb-mcp-server 3.6.0); older releases built the first and said nothing of the second.
+  if (!Array.isArray(definitions) || definitions.length !== 1) return deny("Give exactly one index definition for create-index, with its keys in order. Propose each index on its own.");
   if (definitions.every((definition) => isRecord(definition) && (definition["type"] === "search" || definition["type"] === "vectorSearch"))) return undefined;
-  const latest = [...readsOf(answered, args["database"], args["collection"])].filter(({ tool }) => tool === INDEXES_TOOL).at(-1);
+  const latest = [...readsOf(answered, database, collection)].filter(({ tool }) => tool === INDEXES_TOOL).at(-1);
   const indexes = latest?.read?.["classicIndexes"];
   const missing = "No card recorded. I could not verify existing indexes. Call mongodb__collection_indexes for this database and collection in this turn and wait for a complete result before proposing create-index.";
   if (!Array.isArray(indexes)) return deny(missing);
-  const existing = new Map<string, string>();
+  const existing: ListedIndex[] = [];
   for (const index of indexes) {
     if (!isRecord(index) || typeof index["name"] !== "string" || !index["name"] || !isRecord(index["key"]) || !Object.keys(index["key"]).length) return deny(missing);
-    existing.set(JSON.stringify(index["key"]), index["name"]);
+    existing.push({ name: index["name"], key: index["key"] });
   }
+  const specs = indexSpecs(answered, database, collection);
+  // Where the server refuses $indexStats, only the runner's own read can tell, and its card says when it could not.
+  const refusedStats = [...readsOf(answered, database, collection)].some(({ tool, args: asked, failed }) => failed && readsIndexStats(tool, asked));
+  const shell = inMongosh(database, collection);
   for (const definition of definitions) {
     if (!isRecord(definition)) return deny("No card recorded. Give an index definition.");
     if (definition["type"] === "search" || definition["type"] === "vectorSearch") continue;
     const keys = definition["keys"];
     if (!isRecord(keys) || !Object.keys(keys).length) return deny("No card recorded. Give the ordered keys for this classic index.");
-    const fields = Object.keys(keys);
-    // JavaScript enumerates array-index properties first, regardless of their order in the original JSON.
-    if (fields.length > 1 && fields.some((field) => String(Number(field) >>> 0) === field && Number(field) < 4294967295)) {
-      return deny("No card recorded. I cannot verify the order of numeric field names in a compound index.");
+    if (losesOrder(keys)) return deny("No card recorded. I cannot verify the order of numeric field names in a compound index.");
+    // The create-index tool passes on the keys and the name and drops the rest without a word (mongodb-mcp-server 3.6.0).
+    const { type: _type, keys: _keys, ...options } = definition;
+    if (Object.keys(options).length) {
+      return deny(`No card recorded. The create-index tool cannot set ${Object.keys(options).join(", ")}: it would build a plain index without a word. Give the owner the command to run in mongosh: ${shell}.createIndex(${JSON.stringify(keys)}, ${JSON.stringify(options)})`);
     }
-    const name = existing.get(JSON.stringify(keys));
-    if (name) return deny("No card recorded. Index " + JSON.stringify(name) + " already has the same ordered keys. Check its options before assuming equivalent coverage.");
+    const covered = coveredReason(keys, existing, specs, shell, refusedStats);
+    if (covered) return deny("No card recorded. " + covered);
+    const name = args["name"] ?? Object.entries(keys).map(([field, kind]) => `${field}_${String(kind)}`).join("_");
+    if (existing.some((index) => index.name === name)) return deny(`No card recorded. An index named ${JSON.stringify(name)} already exists, so MongoDB would build nothing under that name. Propose it again with another "name".`);
+    if (existing.length >= MAX_INDEXES) return deny(`No card recorded. ${database}.${collection} already has ${existing.length} indexes, the most MongoDB allows. One must go first: look for an unused or redundant one.`);
+    const documents = countedDocuments(answered, database, collection, existing);
+    // An owner who designs a collection creates its indexes while it is empty; the runner's card says what that gains today.
+    if (!fromOwnerChat && documents !== undefined && documents < SMALL_COLLECTION && !joinedInRun(answered, database, collection)) {
+      return deny(`No card recorded. ${database}.${collection} holds ${documents} documents. Reading all of them once is cheap, and every index costs work on writes. If a $lookup or $graphLookup reads it for each document of another collection, explain that pipeline and propose the index again. Otherwise propose it if the collection grows to ${SMALL_COLLECTION.toLocaleString("en-US")} or more. An owner who wants it now can run ${shell}.createIndex(${JSON.stringify(keys)}) in mongosh.`);
+    }
+    const advice = keyAdvice(keys, args, answered, database, collection);
+    if (advice) return deny("No card recorded. " + advice);
   }
   return undefined;
 }
@@ -516,6 +782,14 @@ function metadataCount(args: Record<string, unknown>, read: Record<string, unkno
 
 type SizeRead = "within" | "counted-above" | "stored-above" | "unread";
 
+/** The documents a read of the whole collection counted, or `undefined` for any other read. */
+function wholeCount(tool: string, args: Record<string, unknown>, read: Record<string, unknown>): number | undefined {
+  const query = parseJson(args["query"]);
+  const whole = query === undefined || (isRecord(query) && Object.keys(query).length === 0);
+  const documents = tool === COUNT_TOOL && whole ? read["count"] : tool === AGGREGATE_TOOL ? metadataCount(args, read) : undefined;
+  return typeof documents === "number" ? documents : undefined;
+}
+
 /** Whether a read of this run puts the collection within the bound, counts it above, or only its bytes do not settle it. */
 function sizeRead(answered: readonly BaseMessage[], database: unknown, collection: string): SizeRead {
   let found: Exclude<SizeRead, "within"> = "unread";
@@ -528,10 +802,8 @@ function sizeRead(answered: readonly BaseMessage[], database: unknown, collectio
       if (found === "unread") found = "stored-above";
       continue;
     }
-    const query = parseJson(args["query"]);
-    const whole = query === undefined || (isRecord(query) && Object.keys(query).length === 0);
-    const documents = tool === COUNT_TOOL && whole ? read["count"] : tool === AGGREGATE_TOOL ? metadataCount(args, read) : undefined;
-    if (typeof documents !== "number") continue;
+    const documents = wholeCount(tool, args, read);
+    if (documents === undefined) continue;
     if (documents <= MAX_MEASURED_DOCUMENTS) return "within";
     found = "counted-above";
   }
@@ -574,7 +846,7 @@ function kindViolation(tool: string, database: unknown, collection: string, kind
   return deny(`${tool}: executionStats runs the query, and ${name} lists no _id_ index, as a time series collection does not, so it is not measured. ${unmeasured}`);
 }
 
-// A count takes no time limit and reads every document its plan visits. It runs when the same read was explained at
+// A count reads every document its plan visits, and MongoDBot sets no time limit on it. It runs when the same read was explained at
 // queryPlanner, which runs nothing, and the winning plan reaches its documents through an index, or when every
 // collection it reads is a standard one within the bound. Stage names: reference/explain-results.
 const INDEX_STAGES: ReadonlySet<string> = new Set(["IXSCAN", "COUNT_SCAN", "EXPRESS_IXSCAN", "EXPRESS_CLUSTERED_IXSCAN", "CLUSTERED_IXSCAN"]);
@@ -645,15 +917,16 @@ function countViolation(tool: string, args: Record<string, unknown>, method: Exp
   const collection = String(args["collection"]);
   const collections = collectionsRead(args, method);
   // A count of every document visits every document whatever its plan, so only the size can show it is small. The plan
-  // of a pipeline that joins or unites says nothing sure of the other collection's reads.
+  // of a pipeline that joins or unites says nothing sure of the other side's reads, also where that is the same collection.
   const every = tool === COUNT_TOOL && countsEveryDocument(args);
-  if (!every && collections.length === 1 && explainedByIndex(answered, database, collection, method)) return undefined;
+  const planShows = !hasKey(method.arguments["pipeline"], ["$lookup", "$unionWith"]);
+  if (!every && planShows && explainedByIndex(answered, database, collection, method)) return undefined;
   const unbounded = collections.find((name) => kindRead(answered, database, name) !== "standard" || sizeRead(answered, database, name) !== "within");
   if (unbounded === undefined) return undefined;
   const namespace = `${String(database)}.${unbounded}`;
   const bound = MAX_MEASURED_DOCUMENTS.toLocaleString("en-US");
   if (every) {
-    const refusedEvery = `${tool}: this counts every document, with no time limit, so it needs a read of this run showing ${namespace} is a standard collection of at most ${bound} documents.`;
+    const refusedEvery = `${tool}: this counts every document and MongoDBot sets no time limit on it, so it needs a read of this run showing ${namespace} is a standard collection of at most ${bound} documents.`;
     if (sizeRead(answered, database, unbounded) === "counted-above") {
       return deny(`${refusedEvery} It is larger, so answer with the metadata count already read and say it is the collection's metadata count, which can differ from the documents it holds, not a count of them.`);
     }
@@ -661,11 +934,11 @@ function countViolation(tool: string, args: Record<string, unknown>, method: Exp
       `${refusedEvery} Show the size: call mongodb__collection_indexes for ${namespace}, and mongodb__aggregate on it with pipeline ${METADATA_COUNT} and responseBytesLimit ${MAX_RESPONSE_BYTES}. If it holds more, answer with that metadata count and say it is the collection's metadata count.`,
     );
   }
-  const refused = `${tool}: this counts or groups what it reads, with no time limit, so it needs a plan that uses an index or a read of this run showing ${namespace} is a standard collection of at most ${bound} documents.`;
+  const refused = `${tool}: this counts or groups what it reads and MongoDBot sets no time limit on it, so it needs a plan that uses an index or a read of this run showing ${namespace} is a standard collection of at most ${bound} documents.`;
   if (sizeRead(answered, database, unbounded) === "counted-above") {
     return deny(`${refused} The count read does not show that, so unless a queryPlanner explain of this same read (mongodb__explain) shows an index, say it was not counted.`);
   }
-  const explain = collections.length === 1 ? `Call mongodb__explain with database "${String(database)}", collection "${collection}", method ${JSON.stringify([method])} and verbosity "queryPlanner", wait for its answer, then ask again if the winning plan uses an index. Otherwise show` : "Show";
+  const explain = planShows ? `Call mongodb__explain with database "${String(database)}", collection "${collection}", method ${JSON.stringify([method])} and verbosity "queryPlanner", wait for its answer, then ask again if the winning plan uses an index. Otherwise show` : "Show";
   return deny(
     `${refused} ${explain} the size: call mongodb__collection_indexes for ${namespace}, and mongodb__aggregate on it with pipeline ${METADATA_COUNT} and responseBytesLimit ${MAX_RESPONSE_BYTES}. If neither allows it, say it was not counted.`,
   );
@@ -728,12 +1001,13 @@ interface RunView {
 const ADVISOR_OPERATIONS = ["suggestedIndexes", "dropIndexSuggestions", "slowQueryLogs", "schemaSuggestions"];
 
 /**
- * All four Performance Advisor operations are read-only advice for the watched
- * cluster, so all are allowed. Omitted `operations` means all four (mongodb-mcp-server at
- * 4e6b5be, tools-atlas/src/tools/read/getPerformanceAdvisor.ts:46-48).
- * `namespaces` filters only `slowQueryLogs` (57-59, 96-102), so the
+ * These four Performance Advisor operations are read-only advice for the watched
+ * cluster, so all are allowed. Omitted `operations` means these four (mongodb-mcp-server at
+ * v3.6.0, tools-atlas/src/tools/read/getPerformanceAdvisor.ts:29-34, 58-63).
+ * Of them `namespaces` filters only `slowQueryLogs` (69-74, 115-124), so the
  * watched-database namespaces are still required whenever the slow query log
- * is asked for.
+ * is asked for. 3.6.0 adds `queryShapeInsights`, refused here: without
+ * `namespaces` it covers every database.
  */
 function checkAdvisorOperations(
   tool: string,
@@ -831,7 +1105,7 @@ const DEEPAGENTS_TOOLS: ReadonlySet<string> = new Set([
 /**
  * Whether the model may be offered, and may call, a tool of this name. A
  * `mongodb__` name passes here and is judged call by call against the registry.
- * The three findings tools, the fact sheet, `what_changed`, the two ping-record tools,
+ * The three findings tools, the fact sheet, `what_changed`, `incident_file`, the two ping-record tools,
  * `remember_preference` and `forget_preference` are allowed by exact name.
  */
 function isAllowedToolName(name: string): boolean {
@@ -1060,9 +1334,10 @@ export function findOperationViolation({
     const args = parseJson(toolCall.args);
     const proposed = isRecord(args) && typeof args["tool"] === "string" ? canonicalWriteTool(args["tool"]) : undefined;
     if (proposed === "create-index" && isRecord(args)) {
-      return indexProposalViolation(args["arguments"], callsBefore(messages, toolCall.id).answered);
+      return indexProposalViolation(args["arguments"], callsBefore(messages, toolCall.id).answered, fromOwnerChat);
     }
     if (fromOwnerChat) return undefined;
+    if (proposed === "drop-index" && isRecord(args)) return dropProposalViolation(args["arguments"], callsBefore(messages, toolCall.id).answered);
     if (proposed !== undefined && NAMED_BY_OWNER_TOOLS.has(proposed)) {
       const why = GATED_WRITE_TOOLS.has(proposed) ? "spends money or changes the cluster" : proposed === "update-many" ? "changes data" : "removes or moves data";
       return deny(`${name}: only ${owner.name} can ask for ${proposed}, because it ${why}, and it runs only when ${owner.possessive} own chat message is nothing but: ${NAMED_BY_OWNER_TOOLS.get(proposed)}. Report what you found, what you would propose and that line with the real names.`);
@@ -1214,6 +1489,7 @@ async function guardOperationCall<
     if (toolCall.name === SAVED_PREFERENCES_TOOL && preferencesOf !== undefined) {
       return withPreferencesOf(preferencesOf, () => handler(request));
     }
+    if (proposesJoinedIndex(toolCall, messages)) return withJoinSeen(() => handler(request));
     const rewritten = (args: Record<string, unknown>) => handler({ ...request, toolCall: { ...toolCall, args } });
     if (toolCall.name === AGGREGATE_DB_TOOL) {
       const args = parseJson(toolCall.args) as Record<string, unknown>;

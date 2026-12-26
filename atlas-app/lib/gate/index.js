@@ -6,6 +6,7 @@ const { runBrief, recordBriefConfigError } = require("./briefCore");
 const { runSweep, recordSweepConfigError } = require("./sweepCore");
 const { runWindow, runDailyJob, dailyHash } = require("./dailyJob");
 const { isLocalRunner } = require("./gateShared");
+const { rememberResult } = require("./incidentMemory");
 const { createAdminReader, createTokenSource } = require("./adminReader");
 
-module.exports = { runGate, recordConfigError, isQuiet, runAdvisor, recordAdvisorConfigError, runBrief, recordBriefConfigError, runSweep, recordSweepConfigError, createAdminReader, createTokenSource, runWindow, runDailyJob, dailyHash, isLocalRunner };
+module.exports = { runGate, recordConfigError, isQuiet, runAdvisor, recordAdvisorConfigError, runBrief, recordBriefConfigError, runSweep, recordSweepConfigError, createAdminReader, createTokenSource, runWindow, runDailyJob, dailyHash, isLocalRunner, rememberResult };

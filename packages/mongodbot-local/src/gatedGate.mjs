@@ -12,7 +12,7 @@ import { postNotice } from "./writesOff.mjs";
 
 export const CREATED_FILE = "created-resources.json";
 export const WATCHED_FILE = "watched-calls.json";
-// @mongodb-js/mcp-tools-atlas 3.5.0 helpers/accessListUtils.js: these tools add the server's address under this comment.
+// @mongodb-js/mcp-tools-atlas 3.6.0 helpers/accessListUtils.js: these tools add the server's address under this comment.
 // Its inspect-access-list takes no page argument, so it reads the Admin API's default page and counts only what it read.
 export const ACCESS_LIST_COMMENT = "Added by MongoDB MCP Server to enable tool access";
 const ADDS_ACCESS_ENTRY = new Set(["atlas-create-cluster", "atlas-create-free-cluster", "atlas-create-db-user", "atlas-connect-cluster"]);
@@ -181,7 +181,7 @@ function watchedCalls(runnerDir) {
 
 const streamResource = (projectId, kind, workspaceName, name) => (kind === "workspace" ? { kind, projectId, name: workspaceName } : { kind, projectId, workspaceName, name });
 const STREAM_KINDS = ["workspace", "connection", "processor"];
-// ProcessorState in @mongodb-js/mcp-tools-atlas 3.5.0 is STARTED, STOPPED, CREATED or FAILED; any other may be running.
+// ProcessorState in @mongodb-js/mcp-tools-atlas 3.6.0 is STARTED, STOPPED, CREATED or FAILED; any other may be running.
 const IDLE_STATES = new Set(["STOPPED", "CREATED", "FAILED"]);
 const UNANSWERED = "The call did not answer as done, ";
 
@@ -320,7 +320,7 @@ function flowsOf({ pipeline, dlq, processorState }) {
   );
 }
 
-// StreamsProcessorWithStats and StreamsTenant carry _id and StreamsConnection carries id (Atlas Admin API 2.0); 3.4.0's
+// StreamsProcessorWithStats and StreamsTenant carry _id and StreamsConnection carries id (Atlas Admin API 2.0); 3.6.0's
 // inspect actions return those records whole only as text. The spec words a workspace's _id as the project's, so an id
 // equal to the project or group id identifies nothing.
 function identityOf(kind, full, projectId) {
@@ -339,7 +339,7 @@ function atlasReader(read, scope) {
   async function connection(projectId, workspaceName, name) {
     const what = "connection " + name + " in workspace " + workspaceName;
     const answer = await discover(projectId, { workspaceName, action: "inspect-connection", resourceName: name }, what);
-    // The structured answer leaves out clusterGroupId and dbRoleToExecute, so only the whole record can settle this.
+    // The structured answer leaves out clusterGroupId, and dbRoleToExecute before 3.6.0, so only the whole record can settle this.
     const full = fencedData(answer.text);
     if (!isRecord(full) || typeof full.type !== "string") unread(what + " could not be read: the answer holds no full record");
     if (full.type !== "Cluster" || full.clusterName !== watched || (full.clusterGroupId ?? projectId) !== projectId) refuse(what + " is not a Cluster connection to " + watched + " of the watched project");

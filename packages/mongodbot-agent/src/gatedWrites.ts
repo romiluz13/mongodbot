@@ -21,7 +21,7 @@
 // judged only by the runner, which reads it from its own directory.
 //
 // Argument names are those of agents/mongodbot/mcp-tools.catalogue.json; their types and defaults are those of
-// @mongodb-js/mcp-tools-atlas 3.5.0. Stream stages are an allow list: a stage nobody listed may reach another system.
+// @mongodb-js/mcp-tools-atlas 3.6.0. Stream stages are an allow list: a stage nobody listed may reach another system.
 
 import { isRecord, usesServerJavaScript, SERVER_JAVASCRIPT_REASON } from "./serverJavaScript.js";
 import type { ScopedWrite, WriteScope } from "./writeProposal.js";
@@ -285,7 +285,7 @@ function connectionConfigViolation(args: Args, scope: WriteScope): string | unde
   if (shape !== undefined) return shape;
   const role = config["dbRoleToExecute"];
   const stated = isRecord(role) && extraKeys(role, ["role", "type"]).length === 0 && role["type"] === "BUILT_IN" && CONNECTION_ROLES.includes(role["role"] as string);
-  if (!stated) return `dbRoleToExecute must be stated as {"role": ${CONNECTION_ROLES.join(" or ")}, "type": "BUILT_IN"}: left out, the tool grants readWriteAnyDatabase`;
+  if (!stated) return `dbRoleToExecute must be stated as {"role": ${CONNECTION_ROLES.join(" or ")}, "type": "BUILT_IN"}: left out, some releases of the tool grant readWriteAnyDatabase`;
   return watchedClusterName(config, scope.target.clusterName);
 }
 

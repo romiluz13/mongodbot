@@ -269,7 +269,14 @@ function createAdminReader(deps) {
     getQueryShapeSummaries(params) {
       return get(
         "/api/atlas/v2/groups/" + encodeURIComponent(params.groupId) + "/clusters/" + encodeURIComponent(params.clusterName) + "/queryShapeInsights/summaries",
-        { since: params.since, nSummaries: params.nSummaries },
+        { since: params.since, until: params.until, nSummaries: params.nSummaries, namespaces: params.namespaces, queryShapeHashes: params.queryShapeHashes },
+        ACCEPT_QUERY_SHAPES
+      );
+    },
+    getQueryShapeDetails(params) {
+      return get(
+        "/api/atlas/v2/groups/" + encodeURIComponent(params.groupId) + "/clusters/" + encodeURIComponent(params.clusterName) + "/queryShapeInsights/" + encodeURIComponent(params.queryShapeHash) + "/details",
+        { since: params.since },
         ACCEPT_QUERY_SHAPES
       );
     },

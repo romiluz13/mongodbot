@@ -30,6 +30,7 @@ export const HELD = {
   "@opentelemetry/api": BAND_EVIDENCE,
   "@opentelemetry/core": "core 3.1.2 under exporter-trace-otlp-proto 0.205.0 failed a span export on 2026-12-05 with \"Cannot read properties of undefined (reading 'now')\", and agent-engine-runner-shared 0.11.17 requires core ^2.0.0 with that exporter; the hold also stops newer 2.x releases, so move those by hand; lift when runner-shared takes core 3",
   zod: BAND_EVIDENCE,
+  mongodb: "driver 8.0.0 refuses the ids that MongoDB's MCP packages build: mcp-core 3.6.0 depends on bson 7, and a find by _id failed on 2026-12-26 with \"BSONVersionError: Unsupported BSON version, bson types must be from bson 8.x.x\" while every suite stayed green; the hold also stops newer 7.x releases, so move those by hand; lift when mcp-core takes bson 8",
   "@mongodb-js/agent-engine-sdk": BAND_EVIDENCE,
   "@mongodb-js/agent-engine-sdk-langgraph": BAND_EVIDENCE,
   "@mongodb-js/agent-engine-runner-shared": BAND_EVIDENCE,

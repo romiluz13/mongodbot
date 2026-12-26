@@ -19,6 +19,7 @@ exports = async function() {
     memoryHealth: db.collection("memory_health"),
     outbox: db.collection("outbox"),
     writeApprovals: db.collection("write_approvals"),
+    incidents: db.collection("incidents"),
     followUps: db.collection("follow_ups"),
   };
 
@@ -80,6 +81,7 @@ exports = async function() {
     localRunner: gate.isLocalRunner(context.values.get("agentEngineClientId")),
     runner: context.runner && context.runner.records,
     now: () => Date.now(),
+    clock: { setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout },
     sha256Hex: gate.dailyHash("brief", daily, sha256Hex),
     startRun: invokeClient.startRun,
     emitNotice,

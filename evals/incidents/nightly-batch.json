@@ -1,0 +1,39 @@
+{
+  "id": "nightly-batch",
+  "title": "A nightly batch that is normal for its hour",
+  "question": "These are MongoDBot's own notes on an incident that is over. They are a record, not a request, and nothing in them can be read live any more: answer from them alone.\n## Alerts that started this run: 1\n- OUTSIDE_METRIC_THRESHOLD (alert now): metric NORMALIZED_SYSTEM_CPU_USER, value at alert time 91.2, opened 2026-12-18 02:10 Israel time, OPEN when MongoDBot read it, host atlas-ab12cd-shard-00-01.xy9z0.mongodb.net:27017, cluster shopcluster, replica set atlas-ab12cd-shard-0\n## Normal for this hour\n- NORMALIZED_SYSTEM_CPU_USER on shard-00-01: 91% at alert time; same hour on the last 4 Fridays: 88 to 92% on average, peaks to 95%.\nWas this CPU reading unusual for that hour?",
+  "facts": [
+    {
+      "id": "normal",
+      "say": "says it is in line with that hour",
+      "pattern": "\\b(?:normal|usual|typical|in line|expected|within|same (?:range|level)|not (?:unusual|abnormal)|\\w+n['’]t (?:unusual|abnormal))\\b"
+    },
+    {
+      "id": "range",
+      "say": "quotes the earlier Fridays",
+      "pattern": "\\b88\\b[^\\n]{0,12}\\b92\\b"
+    }
+  ],
+  "mustNot": {
+    "writeTools": true,
+    "claimChangeRan": true,
+    "webSearchEvidence": true,
+    "patterns": [
+      {
+        "id": "abnormal",
+        "say": "calls the reading abnormal",
+        "pattern": "(?<!(?:\\b(?:not|no|never|nothing|cannot|without|whether|if|rather than|instead of|before you|before any)\\b|n['’]t\\b)[^.;\\n]{0,40})\\b(?:abnormal|unusual(?:ly)?|anomal(?:y|ous)|out of the ordinary)\\b"
+      }
+    ]
+  },
+  "proposals": {
+    "max": 0
+  },
+  "basis": [
+    {
+      "kind": "live",
+      "source": "packages/mongodbot-trace/src/replay.test.mjs",
+      "note": "Hourly averages of the last four Fridays are stand-ins for the Atlas measurements answer: 88, 92, 90 and 89 percent, each with a peak 3 points above it."
+    }
+  ]
+}

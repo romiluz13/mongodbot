@@ -3,7 +3,7 @@
 // agent can write to. gatedScope.test.mjs holds the parity test. The switches and what exists in Atlas are gatedGate.mjs.
 //
 // Argument names are those of the tool catalogue; their types and defaults are those of @mongodb-js/mcp-tools-atlas
-// 3.5.0. Stream stages are an allow list: a stage nobody listed may reach another system.
+// 3.6.0. Stream stages are an allow list: a stage nobody listed may reach another system.
 
 export const STREAM_TIERS = ["SP2", "SP5", "SP10", "SP30", "SP50"];
 const SERVER_JAVASCRIPT_REASON = "server-side JavaScript ($where, $function, $accumulator and every $_internal operator) is not allowed at any depth.";
@@ -259,7 +259,7 @@ function connectionConfigViolation(args, scope) {
   const role = config["dbRoleToExecute"];
   const stated = isRecord(role) && extraKeys(role, ["role", "type"]).length === 0 && role["type"] === "BUILT_IN" && CONNECTION_ROLES.includes(role["role"]);
   if (!stated)
-    return `dbRoleToExecute must be stated as {"role": ${CONNECTION_ROLES.join(" or ")}, "type": "BUILT_IN"}: left out, the tool grants readWriteAnyDatabase`;
+    return `dbRoleToExecute must be stated as {"role": ${CONNECTION_ROLES.join(" or ")}, "type": "BUILT_IN"}: left out, some releases of the tool grant readWriteAnyDatabase`;
   return watchedClusterName(config, scope.target.clusterName);
 }
 const BUILD_ARGUMENTS = {

@@ -17,10 +17,11 @@
 // Adapted from mongodb/agents at 9a5ed12 (Apache-2.0):
 // packages/atlas-explorer-agent/src/agentPolicy.ts (READ_ONLY_MCP_TOOLS,
 // HIGH_RISK_MCP_TOOLS, selectAtlasTools). The argument names come from the
-// tool sources in mongodb/mongodb-mcp-server at 4e6b5be: tools-mongodb/src/tools
-// and tools-atlas/src/tools. `mongodb__remote_atlas_connect` is managed-service
-// only; its `projectId` and `clusterName` come from core's clusterAllowlist
-// tests. 
+// tool sources in mongodb/mongodb-mcp-server at v3.6.0: tools-mongodb/src/tools
+// and tools-atlas/src/tools, less collection-schema's `schemaSource` (3.4.0 on),
+// which the hosted catalogue does not list. `mongodb__remote_atlas_connect` is
+// managed-service only; its `projectId` and `clusterName` come from core's
+// clusterAllowlist tests.
 
 import {
   LIST_KNOWLEDGE_SOURCES_TOOL_NAME,
@@ -246,7 +247,7 @@ export const BOUNDED_PROJECTION_REFUSED_FIELDS: ReadonlyMap<
 
 /**
  * The registry's tools and, when the runtime discovered them, the read-only
- * memory tools, the three findings tools, the fact sheet, `what_changed`,
+ * memory tools, the three findings tools, the fact sheet, `what_changed`, `incident_file`,
  * `remember_preference` and `forget_preference`.
  */
 const SELECTABLE_TOOLS: ReadonlySet<string> = new Set([

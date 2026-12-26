@@ -51,6 +51,7 @@ export {
   MONGODBOT_SYSTEM_PROMPT,
   buildHelperSystemPrompt,
   buildSystemPrompt,
+  forScheduledRun,
   type SystemPromptOptions,
 } from "./systemMessage.js";
 export {
@@ -83,6 +84,7 @@ export {
   type FactSheetOptions,
   type FactsDatabase,
 } from "./factSheet.js";
+export { registerIncidentFileTool, type IncidentFileOptions } from "./incidentFile.js";
 export {
   FORGET_PING_RECORD_TOOL,
   LIST_PING_RECORD_TOOL,

@@ -36,7 +36,7 @@ const CANONICAL_NOTE = "written in canonical Extended JSON, which keeps numbers 
 const EXPORT_BYTES = 5 * 1024 * 1024;
 const EXPORT_WAIT_MS = 60_000;
 const EXPORT_POLL_MS = 500;
-// What the installed server says to a read of an export it no longer holds (mcp-tools-mongodb 3.4.0 common/exportsManager.js
+// What the installed server says to a read of an export it no longer holds (mcp-tools-mongodb 3.6.0 common/exportsManager.js
 // readExport): "Requested export has either expired or does not exist." A pipeline that fails makes it drop the export at
 // once, so this answer is final and nothing is running there. Every other "Error reading" answer keeps the wait and the cut:
 // "still being generated" is one, and so is any wording a later release of the server may use for it.
@@ -109,8 +109,17 @@ export function createExportStore({ runnerDir, now = () => new Date() }) {
   };
 }
 
-const LOG_ATTRIBUTES = ["ns", "type", "durationMillis", "planSummary", "keysExamined", "docsExamined", "nreturned", "numYields", "queryHash", "planCacheKey"];
+const LOG_ATTRIBUTES = ["ns", "type", "durationMillis", "planSummary", "keysExamined", "docsExamined", "nreturned", "numYields", "queryHash", "planCacheKey", "workingMillis", "writeConflicts", "waitForWriteConcernDurationMillis", "remoteOpWaitMillis", "appName"];
+// What the operation waited for, each a tree of numbers under the server's own names.
+const LOG_WAITS = ["queues", "locks", "flowControl"];
 const clipped = (value) => (typeof value === "string" ? maskText(value).slice(0, 200) : typeof value === "number" || typeof value === "boolean" ? value : undefined);
+
+function numbersIn(value, depth = 4) {
+  if (typeof value === "number") return value;
+  if (!isRecord(value) || depth === 0) return undefined;
+  const kept = Object.entries(value).map(([name, inner]) => [name, numbersIn(inner, depth - 1)]).filter(([, inner]) => inner !== undefined);
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
 
 // MongoDB's structured log line, reduced to named fields: its command, client and error text can hold query literals.
 function shownLine(line) {
@@ -122,7 +131,7 @@ function shownLine(line) {
   }
   if (!isRecord(entry)) return null;
   const from = isRecord(entry.attr) ? entry.attr : {};
-  const attr = Object.fromEntries(LOG_ATTRIBUTES.map((name) => [name, clipped(from[name])]).filter(([, value]) => value !== undefined));
+  const attr = Object.fromEntries([...LOG_ATTRIBUTES.map((name) => [name, clipped(from[name])]), ...LOG_WAITS.map((name) => [name, numbersIn(from[name])])].filter(([, value]) => value !== undefined));
   if (isRecord(from.error)) attr.error = { code: clipped(from.error.code), codeName: clipped(from.error.codeName) };
   return JSON.stringify({ t: clipped(entry.t?.$date), s: clipped(entry.s), c: clipped(entry.c), id: clipped(entry.id), ctx: clipped(entry.ctx), msg: clipped(entry.msg), attr });
 }

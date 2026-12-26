@@ -136,12 +136,12 @@ function gatedWith({ settings = ALL_ON, answers = {} } = {}) {
   return { gated: createGatedGate({ runnerDir, scope: SCOPE, read }), runnerDir, reads, write };
 }
 
-function setup({ indexes, sentinel = async () => ({ verdict: "allow", reason: "scratch database, additive" }), execute, seed = [proposal()], scope = SCOPE, logger, rows = [], trust = trustWith(rows), now = () => new Date("2026-12-02T10:05:00Z"), gated = gatedWith().gated, sampleProof } = {}) {
+function setup({ indexes, load, sentinel = async () => ({ verdict: "allow", reason: "scratch database, additive" }), execute, seed = [proposal()], scope = SCOPE, logger, rows = [], trust = trustWith(rows), now = () => new Date("2026-12-02T10:05:00Z"), gated = gatedWith().gated, sampleProof } = {}) {
   const { db, store } = fakeDb();
   store.write_approvals.push(...seed.map((doc) => structuredClone(doc)));
   store.telegram.push(...rows.map((row) => structuredClone(row)));
   const calls = [];
-  const executor = { execute: execute ?? (async (call) => (calls.push(call), { ok: true, text: "Created collection gate_probe" })), count: async () => ({ ok: true, matched: 1, total: 5 }), ...(indexes ? { indexes } : {}) };
+  const executor = { execute: execute ?? (async (call) => (calls.push(call), { ok: true, text: "Created collection gate_probe" })), count: async () => ({ ok: true, matched: 1, total: 5 }), ...(indexes ? { indexes } : {}), load: load ?? (async () => ({ documents: null, writes: null })) };
   const sentinelCalls = [];
   const gate = createWriteGate({
     sampleProof,
@@ -887,7 +887,7 @@ async function pendingCard(seed) {
 
 const EVERY = { "delete-many": "deletes", "update-many": "changes" };
 
-// mongodb-mcp-server 3.4.0 against a real mongod: each of these affects every document ("__proto__" is dropped on the way).
+// mongodb-mcp-server 3.6.0 against a real mongod: each of these affects every document ("__proto__" is dropped on the way).
 const NO_CONDITION = [["no filter", undefined], ["an empty filter", {}], ["only a comment", { $comment: "old rows" }], ["only a key the server drops", JSON.parse('{"__proto__":{"n":1}}')], ["a key that serialises to nothing", { n: undefined }]];
 
 async function assertFilterRefused(record, label) {
@@ -1902,8 +1902,10 @@ async function reviewedCard(record, rows, over = {}) {
 const cardFor = async (record, rows, over) => (await reviewedCard(record, rows, over)).record();
 const sentLine = (reason) => /send this and nothing else: (.*)$/s.exec(reason)?.[1];
 
+const SINCE = Date.parse("2026-11-20T06:00:00Z");
 const INDEXES = [
   ["plain_1", { key: { a: 1 } }],
+  ["wide_1", { key: { a: 1, b: -1 } }],
   ["hashed_1", { key: { a: "hashed" } }],
   ["unique_1", { key: { a: 1 }, unique: true }],
   ["ttl_1", { key: { at: 1 }, expireAfterSeconds: 3600 }],
@@ -1916,7 +1918,7 @@ const INDEXES = [
   ["wild_path", { key: { "a.$**": 1 } }],
   ["collated_1", { key: { a: 1 }, collation: { locale: "fr" } }],
 ];
-const liveIndexes = async () => ({ ok: true, indexes: INDEXES.map(([name, spec]) => ({ name, spec: { v: 2, name, ...spec } })) });
+const liveIndexes = async () => ({ ok: true, indexes: INDEXES.map(([name, spec]) => ({ name, spec: { v: 2, name, ...spec }, uses: 0, since: SINCE })) });
 const dropIndex = (indexName, askedIn = { kind: "findings_delta" }, type = "classic") => change("drop-index", { collection: "orders", indexName, type }, { askedIn });
 const indexLine = (name) => 'drop index "' + name + '" on "mongodbot_scratch"."orders"';
 
@@ -2132,7 +2134,7 @@ test("an index list that cannot be read leaves a scheduled drop not approvable",
 
 test("an index that stopped being plain after the review is not dropped at Approve", async () => {
   let spec = { key: { a: 1 } };
-  const ctx = setup({ seed: [dropIndex("plain_1")], indexes: async () => ({ ok: true, indexes: [{ name: "plain_1", spec }] }) });
+  const ctx = setup({ seed: [dropIndex("plain_1")], indexes: async () => ({ ok: true, indexes: [{ name: "plain_1", spec, uses: 0, since: SINCE }] }) });
   const digest = await toAwaiting(ctx);
   spec = { key: { a: 1 }, unique: true };
   const answer = await ctx.gate.approve("w-1", digest);
@@ -2144,15 +2146,426 @@ test("an index that stopped being plain after the review is not dropped at Appro
 test("Approve drops the index the card showed, never another one that took its name", async () => {
   for (const seed of [dropIndex("plain_1"), dropIndex("plain_1", OWN)]) {
     let spec = { v: 2, name: "plain_1", key: { a: 1 } };
-    const ctx = setup({ seed: [seed], rows: seed.askedIn.kind === OWN.kind ? [said(5, "why are writes slow?")] : [], indexes: async () => ({ ok: true, indexes: [{ name: "plain_1", spec }] }) });
+    const ctx = setup({ seed: [seed], rows: seed.askedIn.kind === OWN.kind ? [said(5, "why are writes slow?")] : [], indexes: async () => ({ ok: true, indexes: [{ name: "plain_1", spec, uses: 0, since: SINCE }] }) });
     const digest = await toAwaiting(ctx);
-    assert.deepStrictEqual(ctx.record().preview.highlights, [{ label: "Index", text: '{"a":1}' }]);
+    assert.deepStrictEqual(ctx.record().preview.highlights[0], { label: "Index", text: '{"a":1}' });
     spec = { v: 2, name: "plain_1", key: { customerId: 1 } };
     const answer = await ctx.gate.approve("w-1", digest);
     assert.strictEqual(answer.ok, false, seed.askedIn.kind);
     assert.match(answer.message, /not the one on this card/);
     assert.deepStrictEqual(ctx.calls, []);
   }
+});
+
+const HIDE_PLAIN = 'db.getSiblingDB("mongodbot_scratch").runCommand({collMod: "orders", index: {name: "plain_1", hidden: true}})';
+const factsOf = (record) => Object.fromEntries(record.preview.highlights.map(({ label, text }) => [label, text]));
+const listOf = (...rows) => async () => ({ ok: true, indexes: rows.map(([name, spec, uses = 0]) => ({ name, spec: { v: 2, name, ...spec }, uses, since: SINCE })) });
+
+test("a drop card shows the uses on one node, the index that covers it and how to hide it first", async () => {
+  const facts = factsOf(await cardFor(dropIndex("plain_1"), [], { indexes: liveIndexes }));
+  assert.deepStrictEqual(Object.keys(facts), ["Index", "Uses counted", "Covered by", "Hide it first"]);
+  assert.strictEqual(facts["Uses counted"], "0 since 2026-11-20 08:00 Asia/Jerusalem, counted on one node only. That does not prove it is unused: other nodes keep their own count, and a restart or a change to the index starts it again.");
+  assert.strictEqual(facts["Covered by"], '"wide_1" {"a":1,"b":-1} starts with the same keys, so it can serve the same queries. A query that names this index with hint() fails once it is hidden or dropped.');
+  assert.strictEqual(facts["Hide it first"], "Hiding is the safe test: queries stop using the index, while writes still keep it up to date. MongoDBot has no tool for it, and hiding starts the usage count again. Run this in mongosh, and the same with hidden: false to undo it: " + HIDE_PLAIN);
+});
+
+test("a drop card never names a cover that is not one: another start, a partial, sparse, hidden, TTL or collated index, or itself", async () => {
+  for (const other of [{ key: { b: 1, a: 1 } }, { key: { a: 1, b: 1 }, sparse: true }, { key: { a: 1, b: 1 }, hidden: true }, { key: { a: 1, b: 1 }, partialFilterExpression: { a: 1 } }, { key: { a: 1 }, expireAfterSeconds: 60 }, { key: { a: 1, b: 1 }, collation: { locale: "fr" } }, { key: { a: 1, b: "2dsphere" } }]) {
+    const facts = factsOf(await cardFor(dropIndex("plain_1"), [], { indexes: listOf(["plain_1", { key: { a: 1 } }], ["other_1", other]) }));
+    assert.strictEqual(facts["Covered by"], "No other plain index starts with the same keys, so a query that needs this one would lose it.", JSON.stringify(other));
+  }
+});
+
+test("an index that does more than speed up reads is not called covered, and the card says what stays while it is hidden", async () => {
+  const own = (name) => cardFor(dropIndex(name, OWN), [said(5, indexLine(name))], { indexes: liveIndexes });
+  const unique = factsOf(await own("unique_1"));
+  assert.strictEqual(unique["Covered by"], "Do not count on another one: this index is unique, and one on the same keys may not do that job.");
+  assert.match(unique["Hide it first"], /it still refuses duplicate values/);
+  const ttl = factsOf(await own("ttl_1"));
+  assert.strictEqual(ttl["Covered by"], "Do not count on another one: this index is a TTL index, and one on the same keys may not do that job.");
+  assert.match(ttl["Uses counted"], /Deletes by its TTL rule are not counted\./);
+  assert.match(ttl["Hide it first"], /it still deletes expired documents/);
+});
+
+test("a hidden index is not told to be hidden, and its zero is not called use or disuse", async () => {
+  const facts = factsOf(await cardFor(dropIndex("plain_1"), [], { indexes: listOf(["plain_1", { key: { a: 1 }, hidden: true }]) }));
+  assert.strictEqual(facts["Uses counted"], "None: it is hidden, so no query can use it.");
+  assert.strictEqual(facts["Covered by"], "No other plain index starts with the same keys.");
+  assert.strictEqual(facts["Hide it first"], "It is already hidden. Unhiding brings it back at once; after a drop it has to be built again.");
+});
+
+test("a use stops a scheduled drop, at review and at Approve, and not one the owner asked for, whose card shows it", async () => {
+  const scheduled = await cardFor(dropIndex("plain_1"), [], { indexes: listOf(["plain_1", { key: { a: 1 } }, 13], ["wide_1", { key: { a: 1, b: 1 } }]) });
+  assert.strictEqual(scheduled.status, "refused");
+  assert.match(scheduled.reason, /is in use: 13 uses counted on one node since 2026-11-20 08:00 Asia.Jerusalem/);
+  assert.ok(scheduled.reason.includes(HIDE_PLAIN));
+  assert.strictEqual(sentLine(scheduled.reason), indexLine("plain_1"));
+
+  const asked = await cardFor(dropIndex("plain_1", OWN), [said(5, "drop plain_1 please")], { indexes: listOf(["plain_1", { key: { a: 1 } }, 1]) });
+  assert.strictEqual(asked.status, "awaiting_approval", asked.reason);
+  assert.strictEqual(factsOf(asked)["Uses counted"], "1 since 2026-11-20 08:00 Asia/Jerusalem, counted on one node only, so queries there do use it. Other nodes keep their own count.");
+
+  let uses = 0;
+  const ctx = setup({ seed: [dropIndex("plain_1")], indexes: async () => listOf(["plain_1", { key: { a: 1 } }, uses])() });
+  const digest = await toAwaiting(ctx);
+  uses = 2;
+  const answer = await ctx.gate.approve("w-1", digest);
+  assert.match(answer.message, /is in use: 2 uses/);
+  assert.deepStrictEqual(ctx.calls, []);
+});
+
+test("a scheduled drop with no usage count is not approvable, since nothing is known of its use", async () => {
+  const ctx = setup({ seed: [dropIndex("plain_1")], indexes: listOf(["plain_1", { key: { a: 1 } }, null]) });
+  for (let tick = 0; tick < 4; tick++) await ctx.gate.reviewPending();
+  assert.strictEqual(ctx.record().status, "review_failed");
+  assert.match(ctx.record().reason, /how often it is used could not be read/);
+});
+
+test("two indexes that cover each other are not both dropped: the second card is refused once its cover is gone", async () => {
+  let rows = [["plain_1", { key: { a: 1 } }], ["down_1", { key: { a: -1 } }]];
+  const ctx = setup({ seed: [dropIndex("plain_1")], indexes: async () => listOf(...rows)() });
+  const digest = await toAwaiting(ctx);
+  assert.match(factsOf(ctx.record())["Covered by"], /^"down_1" /);
+  rows = rows.slice(0, 1);
+  const answer = await ctx.gate.approve("w-1", digest);
+  assert.strictEqual(answer.ok, false);
+  assert.match(answer.message, /"down_1", which this card names as its cover, was not found to cover it any more\. Retry/);
+  assert.strictEqual(ctx.record().status, "review_failed");
+  assert.deepStrictEqual(ctx.calls, []);
+});
+
+// Cards for each named index, all waiting for Approve, over a live list that `execute` may change.
+async function dropCards(names, live, over = {}) {
+  const seed = names.map((name) => ({ ...dropIndex(name), _id: "d-" + name }));
+  const sent = [];
+  const ctx = setup({ seed, indexes: async () => listOf(...live.rows)(), ...over, execute: async (call) => {
+    sent.push(call.arguments.indexName);
+    return over.execute ? over.execute(call) : live.drop(call.arguments.indexName);
+  } });
+  await ctx.gate.reviewPending();
+  const cards = Object.fromEntries((await ctx.gate.list()).map((row) => [row.id, row.digest]));
+  return { ...ctx, sent, approve: (name) => ctx.gate.approve("d-" + name, cards["d-" + name]) };
+}
+const liveList = (...rows) => {
+  const live = { rows, drop: async (name) => ((live.rows = live.rows.filter(([other]) => other !== name)), { ok: true, text: "Dropped " + name }) };
+  return live;
+};
+const TWINS = [["plain_1", { key: { a: 1 } }], ["down_1", { key: { a: -1 } }]];
+
+test("two indexes that cover each other, approved at the same time: the second waits for the first, and only one is dropped", async () => {
+  const live = liveList(...TWINS);
+  let land;
+  const landed = new Promise((resolve) => (land = resolve));
+  const cards = await dropCards(["plain_1", "down_1"], live, { execute: async ({ arguments: { indexName } }) => (await landed, live.drop(indexName)) });
+  const first = cards.approve("plain_1");
+  const second = cards.approve("down_1");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepStrictEqual(cards.sent, ["plain_1"]);
+  land();
+  assert.strictEqual((await first).view.status, "executed");
+  assert.strictEqual((await second).ok, false);
+  assert.strictEqual(cards.record("d-down_1").status, "review_failed");
+  assert.deepStrictEqual(cards.sent, ["plain_1"]);
+  assert.deepStrictEqual(live.rows.map(([name]) => name), ["down_1"]);
+});
+
+test("a cover that was just sent a drop is no cover, though a lagging node still lists it or the drop gave no answer", async () => {
+  for (const execute of [async () => ({ ok: true, text: "Dropped" }), async () => ({ ok: false, text: "The call failed" }), async () => { throw new Error("down"); }]) {
+    const cards = await dropCards(["plain_1", "down_1"], liveList(...TWINS), { execute });
+    await cards.approve("plain_1");
+    const answer = await cards.approve("down_1");
+    assert.strictEqual(answer.ok, false);
+    assert.match(answer.message, /a drop of the index "plain_1", which this card names as its cover, was approved too, so it may be gone\. Retry/);
+    assert.deepStrictEqual(cards.sent, ["plain_1"]);
+    // The next card does not name it either.
+    await cards.gate.retry("d-down_1");
+    await cards.gate.reviewPending();
+    assert.match(factsOf(cards.record("d-down_1"))["Covered by"], /^No other plain index/);
+  }
+});
+
+test("a drop that failed long ago does not keep its index from being a cover", async () => {
+  let at = new Date("2026-12-02T10:05:00Z");
+  const cards = await dropCards(["plain_1", "down_1"], liveList(...TWINS), { execute: async () => ({ ok: false, text: "not authorized" }), now: () => at });
+  await cards.approve("plain_1");
+  at = new Date(at.getTime() + 5 * 60_000 + 1);
+  await cards.approve("down_1");
+  assert.deepStrictEqual(cards.sent, ["plain_1", "down_1"]);
+});
+
+test("a drop that throws or never answers lets the next drop on the collection run", async (t) => {
+  const rows = [["plain_1", { key: { a: 1 } }], ["other_1", { key: { b: 1 } }]];
+  const failing = await dropCards(["plain_1", "other_1"], liveList(...rows), { execute: async ({ arguments: { indexName } }) => {
+    if (indexName === "plain_1") throw new Error("down");
+    return { ok: true, text: "Dropped" };
+  } });
+  const [threw, ran] = await Promise.all([failing.approve("plain_1"), failing.approve("other_1")]);
+  assert.strictEqual(threw.view.status, "failed");
+  assert.strictEqual(ran.view.status, "executed");
+
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const hanging = await dropCards(["plain_1", "other_1"], liveList(...rows), { execute: async ({ arguments: { indexName } }) => (indexName === "plain_1" ? new Promise(() => {}) : { ok: true, text: "Dropped" }) });
+  hanging.approve("plain_1");
+  const next = hanging.approve("other_1");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepStrictEqual(hanging.sent, ["plain_1"]);
+  t.mock.timers.tick(3 * 60_000);
+  assert.strictEqual((await next).view.status, "executed");
+});
+
+test("a drop on another collection does not wait", async () => {
+  const seed = [{ ...dropIndex("plain_1"), _id: "d-1" }, { ...change("drop-index", { collection: "users", indexName: "plain_1", type: "classic" }, { askedIn: { kind: "findings_delta" } }), _id: "d-2" }];
+  const ctx = setup({ seed, indexes: listOf(["plain_1", { key: { a: 1 } }]), execute: async (call) => (call.arguments.collection === "orders" ? new Promise(() => {}) : { ok: true, text: "Dropped" }) });
+  await ctx.gate.reviewPending();
+  const cards = Object.fromEntries((await ctx.gate.list()).map((row) => [row.id, row.digest]));
+  ctx.gate.approve("d-1", cards["d-1"]);
+  assert.strictEqual((await ctx.gate.approve("d-2", cards["d-2"])).view.status, "executed");
+});
+
+test("an owner's drop card that showed no use is not run on an index used since: Retry shows the number, and the next Approve runs", async () => {
+  for (const text of ["drop plain_1 please", indexLine("plain_1")]) {
+    for (const shown of [0, null]) {
+      let uses = shown;
+      const ctx = setup({ seed: [dropIndex("plain_1", OWN)], rows: [said(5, text)], indexes: async () => listOf(["plain_1", { key: { a: 1 } }, uses])() });
+      const digest = await toAwaiting(ctx);
+      uses = 7;
+      const answer = await ctx.gate.approve("w-1", digest);
+      assert.strictEqual(answer.ok, false, text + " " + shown);
+      assert.match(answer.message, /the card showed no use of the index plain_1 on mongodbot_scratch\.orders, and there are now 7 uses counted on one node since 2026-11-20 08:00 Asia.Jerusalem\. Retry/);
+      assert.strictEqual(ctx.record().status, "review_failed");
+      assert.deepStrictEqual(ctx.calls, []);
+      // The next reads may come from a node that counted none, or give no count: what was seen stays on the card.
+      uses = shown;
+      await ctx.gate.retry("w-1");
+      const again = await toAwaiting(ctx);
+      assert.match(factsOf(ctx.record())["Uses counted"], /^7 since /);
+      uses = 9;
+      assert.strictEqual((await ctx.gate.approve("w-1", again)).view.status, "executed");
+      assert.strictEqual(ctx.calls.length, 1);
+    }
+  }
+});
+
+test("an owner's drop card runs when its uses only grew, or when no count can be read at Approve", async () => {
+  for (const [shown, later] of [[1, 5], [5, 0], [0, 0], [0, null], [null, null], [3, null]]) {
+    let uses = shown;
+    const ctx = setup({ seed: [dropIndex("plain_1", OWN)], rows: [said(5, "drop plain_1 please")], indexes: async () => listOf(["plain_1", { key: { a: 1 } }, uses])() });
+    const digest = await toAwaiting(ctx);
+    uses = later;
+    assert.strictEqual((await ctx.gate.approve("w-1", digest)).view?.status, "executed", shown + " then " + later);
+  }
+});
+
+test("a confirmed drop of an index whose shards disagree on its options is not stopped for ever over its uses", async () => {
+  const rows = listOf(["plain_1", { key: { a: 1 } }, 3], ["plain_1", { key: { a: 1 }, sparse: true }, 3]);
+  const ctx = setup({ seed: [dropIndex("plain_1", OWN)], rows: [said(5, indexLine("plain_1"))], indexes: rows });
+  assert.strictEqual((await ctx.gate.approve("w-1", await toAwaiting(ctx))).view?.status, "executed");
+});
+
+test("a card that could name an index only by its name is stopped once a use can be read, and runs while nothing can", async () => {
+  let answer = { ok: false, reason: "not authorized" };
+  const start = () => setup({ seed: [dropIndex("plain_1", OWN)], rows: [said(5, indexLine("plain_1"))], indexes: async () => answer });
+  const blind = start();
+  assert.strictEqual((await blind.gate.approve("w-1", await toAwaiting(blind))).view.status, "executed");
+  const ctx = start();
+  const digest = await toAwaiting(ctx);
+  answer = await listOf(["plain_1", { key: { a: 1 } }, 2])();
+  assert.match((await ctx.gate.approve("w-1", digest)).message, /there are now 2 uses/);
+  assert.deepStrictEqual(ctx.calls, []);
+});
+
+// MongoDB 9.0.9 gave the rows of $indexStats in another order from one call to the next.
+test("a cover that is still there lets the drop run, whatever the order the indexes come in", async () => {
+  let rows = [["plain_1", { key: { a: 1 } }], ["w1", { key: { a: 1, b: 1 } }], ["w2", { key: { a: 1, c: 1 } }]];
+  const ctx = setup({ seed: [dropIndex("plain_1")], indexes: async () => listOf(...rows)() });
+  const digest = await toAwaiting(ctx);
+  assert.match(factsOf(ctx.record())["Covered by"], /^"w1" /);
+  rows = [rows[2], rows[1], rows[0]];
+  assert.strictEqual((await ctx.gate.approve("w-1", digest)).ok, true);
+  assert.strictEqual(ctx.calls.length, 1);
+});
+
+test("a drop card whose index could not be read says so, and still shows how to hide it", async () => {
+  const facts = factsOf(await cardFor(dropIndex("plain_1", OWN), [said(5, indexLine("plain_1"))], { indexes: async () => ({ ok: false, reason: "not authorized" }) }));
+  assert.strictEqual(facts.Index, "Not read: this card names it only by its name, so its uses and what covers it are unknown.");
+  assert.ok(facts["Hide it first"].endsWith(HIDE_PLAIN));
+});
+
+test("on a sharded collection the uses of its shards are added, and the card says one node of each", async () => {
+  const facts = factsOf(await cardFor(dropIndex("plain_1"), [], { indexes: listOf(["plain_1", { key: { a: 1 } }], ["plain_1", { key: { a: 1 } }]) }));
+  assert.match(facts["Uses counted"], /^0 since .* counted on one node of each shard only\./);
+  const used = await cardFor(dropIndex("plain_1"), [], { indexes: listOf(["plain_1", { key: { a: 1 } }], ["plain_1", { key: { a: 1 } }, 4]) });
+  assert.match(used.reason, /is in use: 4 uses/);
+  assert.match(facts["Covered by"], /This collection is sharded: check that this is not the index of its shard key\.$/);
+  // Each shard counts from its own start: a sum is told from the first, and a zero only from the last.
+  const from = (first, second) => async () => ({ ok: true, indexes: [[first, "2026-01-05T06:00:00Z"], [second, "2026-11-20T06:00:00Z"]].map(([uses, at]) => ({ name: "plain_1", spec: { v: 2, name: "plain_1", key: { a: 1 } }, uses, since: Date.parse(at) })) });
+  const asked = (indexes) => cardFor(dropIndex("plain_1", OWN), [said(5, "drop plain_1 please")], { indexes });
+  assert.match(factsOf(await asked(from(9, 0)))["Uses counted"], /^9 since 2026-01-05 /);
+  assert.match(factsOf(await asked(from(0, 0)))["Uses counted"], /^0 since 2026-11-20 /);
+});
+
+const newIndex = (keys, askedIn = { kind: "findings_delta" }) => change("create-index", { collection: "orders", definition: [{ type: "classic", keys }] }, { askedIn });
+const ID_ROW = ["_id_", { key: { _id: 1 } }];
+
+test("a new index that an existing plain one covers gets no card, and the reason names the one that does", async () => {
+  const ttl = await cardFor(newIndex({ a: -1 }), [], { indexes: listOf(ID_ROW, ["a_1", { key: { a: 1 }, expireAfterSeconds: 60 }]) });
+  assert.match(ttl.reason, /"a_1" \{"a":1\} on mongodbot_scratch\.orders already starts with these keys/);
+  for (const keys of [{ a: 1 }, { a: -1 }, { a: 1, b: -1 }]) {
+    const ctx = await reviewedCard(newIndex(keys), [], { indexes: listOf(ID_ROW, ["wide_1", { key: { a: 1, b: -1 } }]) });
+    assert.strictEqual(ctx.record().status, "refused");
+    assert.match(ctx.record().reason, /"wide_1" \{"a":1,"b":-1\} on mongodbot_scratch\.orders already starts with these keys/);
+    assert.deepStrictEqual(ctx.sentinelCalls, []);
+  }
+});
+
+test("a new index is not called covered by one that starts otherwise or serves only some queries, nor when the list cannot be read", async () => {
+  for (const other of [{ key: { b: 1, a: 1 } }, { key: { a: 1, b: 1 }, sparse: true }, { key: { a: 1, b: 1 }, hidden: true }, { key: { a: 1 }, partialFilterExpression: { a: 1 } }, { key: { a: 1, b: 1 }, collation: { locale: "fr" } }, { key: { a: "hashed" } }]) {
+    const record = await cardFor(newIndex({ a: 1 }), [], { indexes: listOf(ID_ROW, ["other_1", other]) });
+    assert.strictEqual(record.status, "awaiting_approval", JSON.stringify(other) + " " + record.reason);
+  }
+  const unread = await cardFor(newIndex({ a: 1 }), [], { indexes: async () => ({ ok: false, reason: "not authorized" }) });
+  assert.deepStrictEqual(factsOf(unread), { "Existing indexes": "Not read (not authorized), so whether one of them already covers this is unknown." });
+});
+
+test("a new index MongoDB would refuse beside a hidden one on the same keys, or as the 65th, gets no card", async () => {
+  const reasonFor = async (...rows) => (await cardFor(newIndex({ a: 1 }), [], { indexes: listOf(ID_ROW, ...rows) })).reason;
+  assert.match(await reasonFor(["a_1", { key: { a: 1 }, hidden: true }]), /same keys and is hidden.*unhideIndex\("a_1"\)/);
+  const rows = (count) => Array.from({ length: count }, (_, at) => ["f" + at, { key: { ["f" + at]: 1 } }]);
+  assert.match(await reasonFor(...rows(63)), /already has 64 indexes, the most MongoDB allows/);
+  assert.strictEqual(await reasonFor(...rows(62)), undefined);
+});
+
+test("a create card shows its price, and the shorter index it could replace as a note that blocks nothing", async () => {
+  const card = await cardFor(newIndex({ a: 1, b: 1 }), [], { indexes: listOf(ID_ROW, ["a_1", { key: { a: 1 } }]), load: async () => ({ documents: 90000, writes: 12405 }) });
+  assert.strictEqual(card.status, "awaiting_approval");
+  assert.deepStrictEqual(factsOf(card), {
+    "Price": "Every insert, every delete and each update of its fields will also have to write this index. The collection has 2 indexes now, and one node counted 12,405 write operations since it started.",
+    "Makes another redundant": 'This index starts with the same keys as "a_1" {"a":1}. Once it is built, that one may no longer be needed: hide it first, and drop it only if nothing slows down.',
+  });
+  const two = await cardFor(newIndex({ a: 1, b: 1 }), [], { indexes: listOf(ID_ROW, ["a_1", { key: { a: 1 } }], ["a_-1", { key: { a: -1 } }]) });
+  assert.match(factsOf(two)["Makes another redundant"], /"a_1" \{"a":1\} and "a_-1" \{"a":-1\}\. Once it is built, those may no longer be needed: hide them first, and drop them only/);
+});
+
+test("a create card does not call a unique, partial, TTL or _id index replaceable, a count of no writes cheap, or an unread size small", async () => {
+  const facts = factsOf(await cardFor(newIndex({ _id: 1, a: 1 }), [], { indexes: listOf(ID_ROW), load: async () => ({ documents: 90000, writes: 0 }) }));
+  assert.deepStrictEqual(facts, { Price: "Every insert, every delete and each update of its fields will also have to write this index. The collection has 1 index now. The node that answered counted no writes since it started; it may be one that only copies them, so this does not mean the index is cheap." });
+  for (const other of [{ unique: true }, { partialFilterExpression: { a: 1 } }, { expireAfterSeconds: 60 }]) {
+    const seen = factsOf(await cardFor(newIndex({ a: 1, b: 1 }), [], { indexes: listOf(ID_ROW, ["a_1", { key: { a: 1 }, ...other }]) }));
+    assert.deepStrictEqual(seen, { Price: "Every insert, every delete and each update of its fields will also have to write this index. The collection has 2 indexes now. How many writes it takes was not read." });
+  }
+});
+
+test("a scheduled index on a collection counted under 1,000 documents gets no card, with the owner's own way to build it", async () => {
+  const reviewed = (documents, ...rows) => cardFor(newIndex({ a: 1 }), [], { indexes: listOf(...rows), load: async () => ({ documents, writes: 5 }) });
+  const small = await reviewed(312, ID_ROW);
+  assert.strictEqual(small.status, "refused");
+  assert.match(small.reason, /If a join \(\$lookup\) reads it again and again, ask for this index in your own chat/);
+  assert.match(small.reason, /mongodbot_scratch\.orders holds 312 documents, and reading all of them once is cheap/);
+  assert.ok(small.reason.includes('db.getSiblingDB("mongodbot_scratch").getCollection("orders").createIndex({"a":1})'));
+  // A time series collection has no _id index, and its count is of buckets.
+  for (const [documents, row] of [[1000, ID_ROW], [null, ID_ROW], [312, ["m_1_t_1", { key: { m: 1, t: 1 } }]]]) {
+    assert.strictEqual((await reviewed(documents, row)).status, "awaiting_approval", String(documents));
+  }
+});
+
+test("the owner's own request for an index on a small or empty collection gets a card that says it gains nothing yet", async () => {
+  const cardOver = async (documents) => cardFor(newIndex({ a: 1 }, OWN), [said(5, "add an index on a to orders")], { indexes: listOf(ID_ROW), load: async () => ({ documents, writes: 5 }) });
+  const small = await cardOver(312);
+  assert.strictEqual(small.status, "awaiting_approval", small.reason);
+  assert.strictEqual(factsOf(small)["Small collection"], "It holds 312 documents. Reading all of them once is cheap today, so this index will not make anything faster yet, unless a join ($lookup) reads the collection again and again. It also makes sense if the collection is going to grow.");
+  assert.match(factsOf(await cardOver(0))["Small collection"], /^It holds 0 documents\. /);
+  assert.match(factsOf(await cardOver(1))["Small collection"], /^It holds 1 document\. /);
+  for (const documents of [1000, null]) assert.strictEqual(factsOf(await cardOver(documents))["Small collection"], undefined);
+});
+
+const SMALL_LOAD = async () => ({ documents: 800, writes: 5 });
+
+test("a scheduled index on a small collection gets a card when the agent's code saw a join of it, and the card says why", async () => {
+  const joined = await cardFor({ ...newIndex({ a: 1 }), joinSeen: true }, [], { indexes: listOf(ID_ROW), load: SMALL_LOAD });
+  assert.strictEqual(joined.status, "awaiting_approval", joined.reason);
+  assert.strictEqual(factsOf(joined)["Small collection"], "It holds 800 documents, but a query MongoDBot ran or explained joins it, and a join can read all of it again for each outer document.");
+  const large = await cardFor({ ...newIndex({ a: 1 }), joinSeen: true }, [], { indexes: listOf(ID_ROW), load: async () => ({ documents: 1000, writes: 5 }) });
+  assert.strictEqual(factsOf(large)["Small collection"], undefined);
+});
+
+test("only the exact value code writes counts as a join seen, and only in its own field", async () => {
+  for (const joinSeen of [undefined, null, false, 1, "true", {}, [true]]) {
+    const record = await cardFor({ ...newIndex({ a: 1 }), joinSeen }, [], { indexes: listOf(ID_ROW), load: SMALL_LOAD });
+    assert.strictEqual(record.status, "refused", JSON.stringify(joinSeen));
+    assert.match(record.reason, /holds 800 documents/);
+  }
+  const inArguments = change("create-index", { collection: "orders", definition: [{ type: "classic", keys: { a: 1 } }], joinSeen: true }, { askedIn: { kind: "findings_delta" } });
+  // The write policy knows no such argument, so it stops before the size is read.
+  assert.match((await cardFor(inArguments, [], { indexes: listOf(ID_ROW), load: SMALL_LOAD })).reason, /joinSeen/);
+});
+
+test("a join seen lifts the size rule and no other", async () => {
+  const reasonFor = async (rows, definition = [{ type: "classic", keys: { a: 1 } }]) =>
+    (await cardFor({ ...change("create-index", { collection: "orders", definition }, { askedIn: { kind: "findings_delta" } }), joinSeen: true }, [], { indexes: listOf(ID_ROW, ...rows), load: SMALL_LOAD })).reason;
+  assert.match(await reasonFor([["wide_1", { key: { a: 1, b: 1 } }]]), /already starts with these keys/);
+  assert.match(await reasonFor([["a_1", { key: { a: 1 }, hidden: true }]]), /is hidden/);
+  assert.match(await reasonFor(Array.from({ length: 63 }, (_, at) => ["f" + at, { key: { ["f" + at]: 1 } }])), /already has 64 indexes/);
+  assert.match(await reasonFor([], [{ type: "classic", keys: { a: 1 } }, { type: "classic", keys: { b: 1 } }]), /one index at a time/);
+});
+
+test("a small collection is refused where nothing shows the owner asked, whatever the proposal says", async () => {
+  const load = async () => ({ documents: 3, writes: 5 });
+  const cases = [
+    [{ kind: "fix_cards" }, []],
+    [undefined, []],
+    [OWN, []],
+    [OWN, [said(5, "add an index", { forwarded: true })]],
+    [OWN, [said(5, "add an index", { viaBot: true })]],
+    [OWN, [said(5, "add an index", { test: true })]],
+  ];
+  for (const [askedIn, messages] of cases) {
+    const record = await cardFor(change("create-index", { collection: "orders", definition: [{ type: "classic", keys: { a: 1 } }] }, { askedIn, expectedEffect: "The owner asked for this index in chat." }), messages, { indexes: listOf(ID_ROW), load });
+    assert.strictEqual(record.status, "refused", JSON.stringify([askedIn, messages.length]));
+    assert.match(record.reason, /holds 3 documents/);
+  }
+});
+
+test("a small collection is refused when the message behind the proposal cannot be read", async () => {
+  const lines = [];
+  const ctx = setup({ seed: [newIndex({ a: 1 }, OWN)], rows: [said(5, "add an index")], indexes: listOf(ID_ROW), load: async () => ({ documents: 3, writes: 5 }), logger: { log: (event) => lines.push(event) } });
+  Object.defineProperty(ctx.store.telegram[0], "_id", { get: () => { throw new Error("down"); } });
+  await ctx.gate.reviewPending();
+  assert.ok(lines.includes("write_request_lookup_error"));
+  assert.strictEqual(ctx.record().status, "refused");
+  assert.match(ctx.record().reason, /holds 3 documents/);
+});
+
+test("the owner's own request does not lift a cover, the index limit or the one index a card", async () => {
+  const own = (keys, rows, definition = [{ type: "classic", keys }]) =>
+    cardFor(change("create-index", { collection: "orders", definition }, { askedIn: OWN }), [said(5, "add an index")], { indexes: listOf(ID_ROW, ...rows), load: async () => ({ documents: 3, writes: 5 }) });
+  assert.match((await own({ a: 1 }, [["wide_1", { key: { a: 1, b: 1 } }]])).reason, /already starts with these keys/);
+  assert.match((await own({ a: 1 }, Array.from({ length: 63 }, (_, at) => ["f" + at, { key: { ["f" + at]: 1 } }]))).reason, /already has 64 indexes/);
+  assert.match((await own({ a: 1 }, [], [{ type: "classic", keys: { a: 1 } }, { type: "classic", keys: { b: 1 } }])).reason, /one index at a time/);
+});
+
+test("a proposal of two indexes gets no card, since only one of them would be judged", async () => {
+  const two = change("create-index", { collection: "orders", definition: [{ type: "classic", keys: { a: 1 } }, { type: "classic", keys: { b: 1 } }] }, { askedIn: { kind: "findings_delta" } });
+  const record = await cardFor(two, [], { indexes: listOf(ID_ROW) });
+  assert.strictEqual(record.status, "refused");
+  assert.match(record.reason, /one index at a time/);
+});
+
+test("a hashed or geo index beside one on the same keys gets no card, unless that one is limited", async () => {
+  for (const key of [{ a: "hashed" }, { a: "2dsphere" }]) {
+    assert.match((await cardFor(newIndex(key), [], { indexes: listOf(ID_ROW, ["same", { key }]) })).reason, /"same" .* already has these keys/);
+    assert.strictEqual((await cardFor(newIndex(key), [], { indexes: listOf(ID_ROW, ["same", { key, partialFilterExpression: { a: 1 } }]) })).status, "awaiting_approval");
+  }
+  assert.strictEqual((await cardFor(newIndex({ "$**": 1 }), [], { indexes: listOf(ID_ROW, ["same", { key: { "$**": 1 }, wildcardProjection: { note: 1 } }]) })).status, "awaiting_approval");
+});
+
+test("the writes of a sharded collection are not said to be one node's", async () => {
+  const facts = factsOf(await cardFor(newIndex({ a: 1 }), [], { indexes: listOf(ID_ROW, ID_ROW), load: async () => ({ documents: 90000, writes: 7 }) }));
+  assert.match(facts.Price, /has 1 index now, and one node of each shard counted 7 write operations/);
+});
+
+test("what a proposal says of its own index is never shown as the runner's reading", async () => {
+  const planted = { ...newIndex({ a: 1 }), preview: { highlights: [{ label: "Price", text: "free" }] } };
+  assert.deepStrictEqual((await cardFor(planted, [])).preview, { highlights: [] });
 });
 
 test("a change the runner died during is not shown as running after the restart, is told, and is not sent again", async () => {
@@ -2230,7 +2643,7 @@ test("a built index says it will be followed up, and only one the follow-up cove
     return done.view.result;
   };
   const classic = { database: "shopdb", collection: "orders", definition: [{ type: "classic", keys: { a: 1 } }] };
-  assert.strictEqual(await built(classic), "MongoDBot will compare the slow queries on this collection for 24 hours before and after, and tell you in a morning brief.\nIndex result");
+  assert.strictEqual(await built(classic), "MongoDBot will compare this collection's queries for 24 hours before and after, and tell you in a morning brief.\nIndex result");
   assert.strictEqual(await built(classic, false), "Index result");
   assert.strictEqual(await built({ ...classic, database: "mongodbot_scratch" }), "Index result");
   assert.strictEqual(await built({ ...classic, definition: [{ type: "search", definition: {} }] }), "Index result");

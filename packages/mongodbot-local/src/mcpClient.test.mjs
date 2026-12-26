@@ -407,17 +407,42 @@ test("open: ids of mixed types are all read, however the pages fall between the 
 });
 
 test("an index list is read with $indexStats, whose spec holds each index's properties; no other answer counts as a list", async (t) => {
-  const listed = await fakeAtlas({ aggregateResult: () => found([{ name: "a_1", spec: { key: { a: 1 }, unique: true } }]) });
+  // Rows of MongoDB 9.0.9 through mongodb-mcp-server 3.6.0.
+  const listed = await fakeAtlas({ aggregateResult: () => found([
+    { name: "status_1", accesses: { ops: { $numberLong: "13" }, since: { $date: "2026-12-26T19:38:32.378Z" } }, spec: { v: 2, key: { status: 1 }, name: "status_1" } },
+    { name: "_id_", accesses: { ops: { $numberLong: "0" }, since: { $date: "2026-12-26T19:38:32.354Z" } }, spec: { v: 2, key: { _id: 1 }, name: "_id_" } },
+  ]) });
+  const uncounted = await fakeAtlas({ aggregateResult: () => found([{ name: "a_1", spec: { key: { a: 1 }, unique: true } }]) });
   const denied = await fakeAtlas({ aggregateResult: () => toolError("secret-1: not authorized") });
   const empty = await fakeAtlas({ aggregateResult: () => found([{ name: "a_1" }]) });
-  t.after(() => Promise.all([listed, denied, empty].map((fake) => fake.server.close())));
+  t.after(() => Promise.all([listed, uncounted, denied, empty].map((fake) => fake.server.close())));
   const ask = (fake) => writer(fake.server).indexes({ database: "mongodbot_scratch", collection: "orders", target: TARGET });
-  assert.deepStrictEqual(await ask(listed), { ok: true, indexes: [{ name: "a_1", spec: { key: { a: 1 }, unique: true } }] });
-  assert.deepStrictEqual(listed.log.filter((entry) => entry.method === "tools/call")[1].params.arguments, { database: "mongodbot_scratch", collection: "orders", connectionId: "conn-9", pipeline: [{ $indexStats: {} }, { $project: { _id: 0, name: 1, spec: 1 } }] });
+  assert.deepStrictEqual(await ask(listed), { ok: true, indexes: [
+    { name: "status_1", spec: { v: 2, key: { status: 1 }, name: "status_1" }, uses: 13, since: 1798313912378 },
+    { name: "_id_", spec: { v: 2, key: { _id: 1 }, name: "_id_" }, uses: 0, since: 1798313912354 },
+  ] });
+  // A use that was not given is not a zero.
+  assert.deepStrictEqual(await ask(uncounted), { ok: true, indexes: [{ name: "a_1", spec: { key: { a: 1 }, unique: true }, uses: null, since: null }] });
+  assert.deepStrictEqual(listed.log.filter((entry) => entry.method === "tools/call")[1].params.arguments, { database: "mongodbot_scratch", collection: "orders", connectionId: "conn-9", pipeline: [{ $indexStats: {} }, { $project: { _id: 0, name: 1, spec: 1, accesses: 1 } }] });
   const refused = await ask(denied);
   assert.strictEqual(refused.ok, false);
   assert.match(refused.reason, /\*\*\*: not authorized/);
   assert.strictEqual((await ask(empty)).ok, false);
+});
+
+test("a collection's load is its documents and the writes counted since start, one row a shard, and only what was read", async (t) => {
+  // A row of MongoDB 9.0.9, cut by the pipeline.
+  const read = await fakeAtlas({ aggregateResult: () => found([{ count: 1200, writes: { $numberLong: "12400" } }, { count: { $numberLong: "3000000000" }, writes: { $numberLong: "5" } }]) });
+  const partly = await fakeAtlas({ aggregateResult: () => found([{ count: 7 }]) });
+  const denied = await fakeAtlas({ aggregateResult: () => toolError("not authorized") });
+  const none = await fakeAtlas({ aggregateResult: () => found([]) });
+  t.after(() => Promise.all([read, partly, denied, none].map((fake) => fake.server.close())));
+  const ask = (fake) => writer(fake.server).load({ database: "mongodbot_scratch", collection: "orders", target: TARGET });
+  assert.deepStrictEqual(await ask(read), { documents: 3000001200, writes: 12405 });
+  assert.deepStrictEqual(read.log.filter((entry) => entry.method === "tools/call")[1].params.arguments.pipeline, [{ $collStats: { count: {}, latencyStats: {} } }, { $project: { _id: 0, count: 1, writes: "$latencyStats.writes.ops" } }]);
+  assert.deepStrictEqual(await ask(partly), { documents: 7, writes: null });
+  assert.deepStrictEqual(await ask(denied), { documents: null, writes: null });
+  assert.deepStrictEqual(await ask(none), { documents: null, writes: null });
 });
 
 test("a sign-in Atlas refuses is reported with Atlas's own words, and as not run", async () => {

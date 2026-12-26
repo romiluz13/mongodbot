@@ -71,6 +71,7 @@ Holds no secrets. Start from [`values.example.json`](../packages/mongodbot-local
 | `gateConfig.interruptCriticalCapacity` | Off unless explicitly set to `true`. Guided setup asks once. During quiet hours, a fresh sweep with three consecutive critical five-minute readings on one node sends one short notice each time disk or connection usage becomes critical. Other findings wait until morning. Turn it off with `false` and restart the runner. |
 | `gateConfig.prepareFixCards` | optional, off unless `true`: once a day MongoDBot may prepare fix cards for suggested indexes. Nothing runs until you press Approve; it costs up to one extra model run a day. Guided setup asks with full control |
 | `gateConfig.expertCheckup` | optional, off unless `true`: at 06:45 from Sunday to Wednesday MongoDBot checks one subject, in turn schema, queries, search and connections, against the matching MongoDB skill, and the brief gives the result in at most three lines. Up to four extra model runs a week, within the daily budget. Guided setup asks |
+| `gateConfig.workload` | optional, off when absent: what you know of your workload, for example `{ "critical": ["orders"], "batch": [{ "name": "nightly-import", "days": ["Mon", "Tue"], "start": "02:00", "end": "03:00" }], "targets": [{ "namespace": "shop.orders", "ms": 50 }] }`. See [Describe your workload](#describe-your-workload) |
 | `gateConfig.quietHours` | optional, for example `{ "start": "22:00", "end": "07:00" }` |
 | `gateConfig.dailyBudget` | optional: the daily cap on diagnoses you did not ask for (default 24) |
 | `gateConfig.agentUserId` | optional: the user id your memories and saved preferences are kept under (default `owner`) |
@@ -86,6 +87,18 @@ Holds no secrets. Start from [`values.example.json`](../packages/mongodbot-local
 | `pollConfig.chatId`, `pollConfig.userId`, `telegramChatId` | `real` mode only |
 
 Keys that start with `_` are runner settings: `_stack` overrides the `projectId` or `playgroundUrl` that the runner reads from the stack's containers with `docker inspect`, and `_secretEnv` renames the variables that hold the Telegram token and the signal secret.
+
+## Describe your workload
+
+`gateConfig.workload` tells MongoDBot what it cannot measure. Every part is optional, and a mistake in it is refused when the runner starts, with the place that is wrong.
+
+| Key | What to put there |
+| --- | --- |
+| `critical` | up to 20 collections that matter most, as `orders` or `shop.orders` |
+| `batch` | up to 10 jobs with a `name` (40 characters at most), a `start` and an `end` in your zone (`HH:MM`), and `days` from `Sun` to `Sat` when it does not run every day. A window over midnight belongs to the day it starts on |
+| `targets` | up to 20 latency targets, each a `namespace` and its `ms`. MongoDBot repeats a target beside its findings; it does not measure against it |
+
+This description adds lines to the fact sheet, to the incident file and to the end of the morning brief, for example `inside your batch window nightly-import, 02:00 to 03:00`. When two findings are otherwise equal, the one on a critical collection goes first, among those the message shows anyway. It never lowers a severity, and never hides or delays a finding in a message to you. In the fact sheet its lines take room, so a crowded sheet can list a few findings fewer; it counts those it left out. Restart the runner after a change.
 
 ## Spending switches
 

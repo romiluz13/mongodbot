@@ -46,9 +46,31 @@ function after(id) {
 // time series collection (MongoDB Manual, aggregation/collStats); mongod 9.0.8 gave none for regular, capped or clustered.
 const KIND_PIPELINE = [{ $collStats: { storageStats: {} } }, { $project: { _id: 0, timeseries: { $eq: [{ $type: "$storageStats.timeseries" }, "object"] } } }];
 
-// The spec of an index holds its properties (unique, expireAfterSeconds), which the collection-indexes tool leaves out
+// The spec of an index holds its properties (unique, expireAfterSeconds), which the collection-indexes tool leaves out.
+// `accesses` counts the uses on the node that answered only, since that node started or the index was last changed
 // (MongoDB Manual, reference/operator/aggregation/indexStats).
-const INDEX_PIPELINE = [{ $indexStats: {} }, { $project: { _id: 0, name: 1, spec: 1 } }];
+const INDEX_PIPELINE = [{ $indexStats: {} }, { $project: { _id: 0, name: 1, spec: 1, accesses: 1 } }];
+
+// The documents by the collection's metadata, and the writes the node that answered took since it started
+// (MongoDB Manual, reference/operator/aggregation/collStats).
+const LOAD_PIPELINE = [{ $collStats: { count: {}, latencyStats: {} } }, { $project: { _id: 0, count: 1, writes: "$latencyStats.writes.ops" } }];
+
+// The server writes a 64-bit count as {"$numberLong": "13"}. What is no number is null, never 0.
+function countOf(value) {
+  const count = typeof value === "number" ? value : typeof value?.$numberLong === "string" ? Number(value.$numberLong) : NaN;
+  return Number.isFinite(count) ? count : null;
+}
+
+function indexRow({ name, spec, accesses }) {
+  const since = Date.parse(accesses?.since?.$date);
+  return { name, spec, uses: countOf(accesses?.ops), since: Number.isNaN(since) ? null : since };
+}
+
+// One row a shard.
+function totalOf(rows, field) {
+  const counts = rows.map((row) => countOf(row?.[field]));
+  return counts.length === 0 || counts.includes(null) ? null : counts.reduce((sum, count) => sum + count, 0);
+}
 
 // A reply's JSON-RPC messages, from a JSON body or an event stream; what does not parse is no message.
 export function messagesIn(type, text) {
@@ -180,16 +202,26 @@ export function createMcpWriter({ url, tokenUrl, clientId, clientSecret, fetch: 
           return { ok: false, reason: shown(err.message) };
         }
       },
-      // Resolves { ok, indexes: [{ name, spec }] } or { ok: false, reason }.
+      // Resolves { ok, indexes: [{ name, spec, uses, since }] }, with null for a use or a time not given, or { ok: false, reason }.
       async indexes({ database, collection }) {
         try {
           const result = await callTool("aggregate", { database, collection, connectionId, pipeline: INDEX_PIPELINE });
           const documents = result?.structuredContent?.documents;
           const complete = Array.isArray(documents) && documents.every((index) => typeof index?.name === "string" && index.spec !== null && typeof index.spec === "object");
           if (result?.isError === true || !complete) throw new Error(textOf(result) || "no index list in the answer");
-          return { ok: true, indexes: documents };
+          return { ok: true, indexes: documents.map(indexRow) };
         } catch (err) {
           return { ok: false, reason: shown(err.message) };
+        }
+      },
+      // Resolves { documents, writes }, each null where it was not read.
+      async load({ database, collection }) {
+        try {
+          const result = await callTool("aggregate", { database, collection, connectionId, pipeline: LOAD_PIPELINE });
+          const rows = result?.isError !== true && Array.isArray(result?.structuredContent?.documents) ? result.structuredContent.documents : [];
+          return { documents: totalOf(rows, "count"), writes: totalOf(rows, "writes") };
+        } catch {
+          return { documents: null, writes: null };
         }
       },
       // The first documents a plain find gives, with only the projected fields; the server may give fewer. Resolves
@@ -252,13 +284,17 @@ export function createMcpWriter({ url, tokenUrl, clientId, clientSecret, fetch: 
       const session = await open(call.target);
       return session.ok ? session.indexes(call) : session;
     },
+    async load(call) {
+      const session = await open(call.target);
+      return session.ok ? session.load(call) : { documents: null, writes: null };
+    },
     async sample(call) {
       const session = await open(call.target);
       return session.ok ? session.sample(call) : { ok: false };
     },
     // One read tool, for what the gate must know about Atlas before and after a gated write. Resolves
     // { ok, structured, text } or { ok: false, reason }. list-databases is asked by cluster ({ projectId, clusterName }):
-    // it takes a connectionId (mongodb-mcp-server 3.4.0 metadata/listDatabases.js), so the runner connects first.
+    // it takes a connectionId (mongodb-mcp-server 3.6.0 metadata/listDatabases.js), so the runner connects first.
     async read(tool, args) {
       try {
         const callTool = toolCaller(await token());

@@ -165,7 +165,7 @@ See [references/pipeline-patterns.md](references/pipeline-patterns.md) for stage
 **Auto-normalization:**
 - `bootstrapServers` array → auto-converted to comma-separated string
 - `schemaRegistryUrls` string → auto-wrapped in array
-- `dbRoleToExecute` → defaults to `{role: "readWriteAnyDatabase", type: "BUILT_IN"}` for Cluster connections
+- `dbRoleToExecute` → always state it for a Cluster connection: `propose_write` refuses one without a role, whatever the references here call the default. `{role: "readAnyDatabase", type: "BUILT_IN"}` is enough to read.
 
 **Workspace creation:** `includeSampleData` defaults to `true`, which auto-creates the `sample_stream_solar` connection.
 

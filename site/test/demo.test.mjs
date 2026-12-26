@@ -97,6 +97,12 @@ function followUp(w) {
   const { normalizeConfig } = gate("gateCore.js");
   const rows = (count, end, docs) => Array.from({ length: count }, (_, i) => ({ process: 1, t: new Date(end - HOUR - (i * 19 * HOUR) / count).toISOString(), ns: "shop.orders", app: "shop", command: "find", stages: [], ms: 900, docs, returned: 3, plan: "COLLSCAN", extraCommand: { filter: { status: "paid" } } }));
   const reader = slowLogReader({ rows: rows(40, APPROVED, 12500).concat(rows(2, APPROVED + DAY, 10)) });
+  const queryShape = JSON.stringify({ cmdNs: { db: "shop", coll: "orders" }, command: "find", filter: { status: { $eq: "?string" } }, sort: { createdAt: -1 } });
+  reader.getQueryShapeSummaries = async ({ since }) => {
+    const [docs, ms] = since < APPROVED ? [12500, 140] : [10, 2];
+    return { ok: true, body: { queryStatsCollection: { mode: "SAMPLED", sampleRate: 0.05 }, summaries: [{ namespace: "shop.orders", command: "find", execCount: 40, docsExamined: 40 * docs, totalWorkingMillis: 40 * ms, queryShapeHash: "A".repeat(64), queryShape }] } };
+  };
+  reader.listEvents = async () => ({ ok: true, body: { results: [] } });
   const config = normalizeConfig({ ...w.config, clusterName: "shopcluster", quietHours: null });
   const deps = { collections: w.collections, reader, localRunner: true };
   return (at) => checkFollowUps(deps, config, at);

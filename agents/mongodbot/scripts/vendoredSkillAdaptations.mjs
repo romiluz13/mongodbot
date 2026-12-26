@@ -592,6 +592,10 @@ export const ADAPTATIONS = {
       upstream: "If unknown, call `atlas-list-projects` first to find your project ID.",
       ours: `Use the watched project's, ${SCOPE}. In MongoDBot, reading stream processing is \`atlas-streams-discover\`. Building, managing and tearing down are write tools: propose them with \`propose_write\`, only when the owner asks in their own chat message, within the limits of the mongodb-mcp-tools write reference; they run only if the owner has switched stream processing on.`,
     },
+    {
+      upstream: '- `dbRoleToExecute` → defaults to `{role: "readWriteAnyDatabase", type: "BUILT_IN"}` for Cluster connections',
+      ours: '- `dbRoleToExecute` → always state it for a Cluster connection: `propose_write` refuses one without a role, whatever the references here call the default. `{role: "readAnyDatabase", type: "BUILT_IN"}` is enough to read.',
+    },
   ],
 };
 

@@ -2,13 +2,14 @@
 
 const { normalizeConfig, isQuiet } = require("./gateCore");
 const { applyDetectorRun } = require("./findingsCore");
-const { recordFacts } = require("./gateShared");
+const { recordFacts, tiersOf } = require("./gateShared");
 const { tellFindings } = require("./findingsTell");
 const { checkFollowUps } = require("./followUps");
 const { READ_ONLY, blindSpot, recordBlindSpots } = require("./blindSpots");
 const { eventsDetector } = require("./eventsDetector");
 const { vitalsDetector } = require("./vitalsDetector");
 const { localStamp } = require("./zoneTime");
+const { factLines } = require("./workload");
 const { hostsDetector, backupsDetector } = require("./healthDetectors");
 const { failedLoginsDetector } = require("./securityDetectors");
 const { credentialsDetector, mcpCredentialsDetector } = require("./credentialDetector");
@@ -23,6 +24,12 @@ const DETECTORS = [eventsDetector, vitalsDetector, backupsDetector, hostsDetecto
 const SOURCES = { events: "Atlas events", vitals: "Cluster vitals", backups: "Cloud backups", hosts: "Cluster nodes" };
 // A detector that lists checks that found nothing (read.checks) has them stored with the read time for the morning brief; an unreadable or skipped read stores none, so the brief never claims them.
 const REPORTS_CHECKS = ["vitals", "backups", "hosts"];
+
+// A card the owner removed leaves an empty record, so that no run is still told of it.
+async function recordWorkload(collections, config, at) {
+  if (config.workload) await recordFacts(collections, "workload", at, factLines(config));
+  else await collections.gateState.updateOne({ _id: "facts:workload" }, { $set: { lines: [], more: 0 } });
+}
 
 async function recordChecks(collections, name, at, items) {
   if (REPORTS_CHECKS.indexOf(name) === -1) return;
@@ -190,9 +197,11 @@ async function runOnce(deps) {
       spots.push({ source: sourceOf(detector), reason: "incomplete recent readings for " + missing.map((item) => item.check).join(" and "), fix: "check node metrics in Atlas." });
     } else if (read.vitals) {
       const snapshot = Object.assign({}, read.vitals, { at: new Date(at) });
-      for (const id of [VITALS_ID, "vitals-day:" + new Date(at).toISOString().slice(0, 10)]) {
-        await collections.gateState.updateOne({ _id: id }, { $set: snapshot }, { upsert: true });
-      }
+      await collections.gateState.updateOne({ _id: VITALS_ID }, { $set: snapshot }, { upsert: true });
+      const dayId = "vitals-day:" + new Date(at).toISOString().slice(0, 10);
+      const seen = tiersOf(await collections.gateState.findOne({ _id: dayId }));
+      const tiers = seen.indexOf(snapshot.tier) === -1 ? seen.concat(snapshot.tier) : seen;
+      await collections.gateState.updateOne({ _id: dayId }, { $set: Object.assign({ tiers }, snapshot) }, { upsert: true });
     }
     states[detector.name] = Object.assign({}, state, { lastReadAt: new Date(at), rateLimitedSweeps: 0, skipUntil: null });
     if (read.seenEvents !== undefined) states[detector.name].seenEvents = read.seenEvents;
@@ -201,6 +210,7 @@ async function runOnce(deps) {
     await tellGap(deps, config, gap);
     gap = null;
   }
+  await recordWorkload(collections, config, at);
   await recordBlindSpots(collections, "blind:sweep", at, spots);
   await collections.gateState.updateOne({ _id: STATE_ID }, { $set: { detectors: states, ranAt: new Date(at), gap } }, { upsert: true });
 

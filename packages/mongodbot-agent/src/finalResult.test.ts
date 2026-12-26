@@ -2102,6 +2102,19 @@ it("a measured total must match its named field in a structured read", async () 
   expect(label("Orders total 42 and customers total 42.")).toBe("INFERRED");
 });
 
+it("reads a count of documents under the field that holds it, and still refuses another number, thing or unit", async () => {
+  const labelOn = async (read: string, text: string) => {
+    const messages = [new HumanMessage("Count"), await observed("mongodb__aggregate", "read", "success", read)];
+    return validateResult(JSON.stringify(finding([claim({ text })])), evidenceFromMessages(messages)).claims[0]?.label;
+  };
+  const ONE = '{"count":1200}';
+  for (const text of ["The document count is 1,200.", "The count is 1,200.", "The total count is 1,200.", "The row count: 1200."]) expect(await labelOn(ONE, text), text).toBe("MEASURED");
+  expect(await labelOn('{"total":1200}', "The document total is 1,200.")).toBe("MEASURED");
+  for (const text of ["The document count is 1,300.", "The index count is 1,200.", "The payments count is 1,200.", "The document count is not 1,200.", "The document count is 1,200 MB."]) expect(await labelOn(ONE, text), text).toBe("INFERRED");
+  expect(await labelOn('{"count":1300,"limit":1200}', "The document count is 1,200.")).toBe("INFERRED");
+  expect(await labelOn('[{"_id":"orders","count":1200},{"_id":"customers","count":7}]', "The document count is 1,200.")).toBe("INFERRED");
+});
+
 it("ties counts to named aggregate rows and refuses unrelated totals, negation and changed units", async () => {
   const rows = '[{"_id":"orders","count":42},{"_id":"customers","count":7}]';
   const messages = [new HumanMessage("Count by collection"), await observed("mongodb__aggregate", "read", "success", rows)];

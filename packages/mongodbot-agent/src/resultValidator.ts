@@ -48,7 +48,11 @@ import {
   type EvidenceView,
   readerLinks,
 } from "./evidenceLedger.js";
+import { namesCause } from "./causeWords.js";
+import { collectionNotNamed } from "./collectionNames.js";
+import { LIST_NUMBER, claimAndAdvice, sentenceEnds, withoutUnreadFigures, type CheckedSummary } from "./findingSummary.js";
 import { isQuoteOf } from "./docsQuote.js";
+import { spelledFigures, type SpelledFigure } from "./numberWords.js";
 import type { EvidenceRecord, KnowledgePage } from "./evidenceLedger.js";
 import {
   KNOWLEDGE_BASE_BASIS,
@@ -60,10 +64,12 @@ import {
   type MongoDBotResult,
 } from "./resultContract.js";
 import { skillsReadInRun } from "./expertOpening.js";
-import { DEPLOYMENT_FACTS_TOOL, FACT_TOOLS } from "./factTools.js";
+import { DEPLOYMENT_FACTS_TOOL, FACT_TOOLS, INCIDENT_FILE_TOOL } from "./factTools.js";
 import { FINDINGS_TOOLS } from "./findingsTools.js";
 import { PING_RECORD_TOOLS } from "./pingRecord.js";
-import { localStamp, resolveOwner, type Owner } from "./owner.js";
+import { resolveOwner, type Owner } from "./owner.js";
+import { checkedTimes, withoutTimes, yearsIn } from "./shownTimes.js";
+import { PROPOSE_WRITE_TOOL } from "./writeProposal.js";
 import { FORGET_FORM, PREFERENCE_FORM, REPLACE_ENDING, namesRemoval } from "./preferenceTools.js";
 
 /**
@@ -212,10 +218,7 @@ function boundGaps(gaps: readonly string[]): string[] {
   return [...shown, `${kept.length + hidden - shown.length} more coverage gaps not shown`];
 }
 
-// The number of a list item, which opens a line or follows a sentence or a colon.
-const LIST_NUMBER = /(?:^|\n|[.!?:;][ \t])[ \t]*\d{1,3}$/;
 const TRAILING_LIST_NUMBER = /(?<=^|\n|[.!?:;][ \t])[ \t]*\d{1,3}\.?\s*$/;
-const ABBREVIATION = /(?<![\p{L}\p{N}])(?:e\.g|i\.e)$/iu;
 
 // A long list often has no sentence end after its heading, so a cut at a sentence must keep this share of the room.
 const KEPT_SHARE = 0.75;
@@ -238,12 +241,7 @@ function lastEnd(text: string, boundary: RegExp): number {
 function boundText(text: string, limit: number): string {
   if (text.length <= limit) return text;
   const room = text.slice(0, limit - 1);
-  let sentence = 0;
-  for (const match of room.matchAll(/[.!?](?=\s)/g)) {
-    const before = text.slice(0, match.index);
-    if (match[0] === "." && (LIST_NUMBER.test(before) || ABBREVIATION.test(before))) continue;
-    sentence = match.index + 1;
-  }
+  const sentence = sentenceEnds(room).at(-1) ?? 0;
   const enough = limit * KEPT_SHARE;
   if (sentence >= enough) return `${text.slice(0, sentence)} …`;
   const upTo = (end: number) => text.slice(0, end).replace(TRAILING_LIST_NUMBER, "").trimEnd();
@@ -348,6 +346,16 @@ function workedOutFigureNote(numbers: readonly number[], label: string): string 
   return `${claimsNamed(numbers)} ${verb} INFERRED, not ${label}: a figure in ${subject} is not in a read ${subject} cites, so it may be worked out`;
 }
 
+function oneReadCauseNote(numbers: readonly number[]): string {
+  const [verb, subject] = numbers.length === 1 ? ["is", "it names"] : ["are", "each names"];
+  return `${claimsNamed(numbers)} ${verb} INFERRED, not MEASURED: ${subject} a cause, which needs two different live reads that agree`;
+}
+
+function repeatedNote(numbers: readonly number[]): string {
+  const [verb, subject] = numbers.length === 1 ? ["is", "it repeats"] : ["are", "each repeats"];
+  return `${claimsNamed(numbers)} ${verb} INFERRED, not MEASURED: ${subject} what an earlier run wrote, which is not a reading`;
+}
+
 function unquotedNote(numbers: readonly number[]): string {
   const [verb, subject] = numbers.length === 1 ? ["is", "it is"] : ["are", "each is"];
   return `${claimsNamed(numbers)} ${verb} INFERRED, not DOCUMENTED: ${subject} not worded as whole sentences of a page it cites`;
@@ -424,7 +432,19 @@ function pageFor(record: EvidenceRecord, claimText: string): KnowledgePage | und
 const FIGURE = /(?<![\p{L}\p{N}_]|[\p{L}\p{N}_]\.)\d+(?:,\d{3}(?!\d))*(?:\.\d+)*/gu;
 const UNGROUPED_FIGURE = /(?<![\p{L}\p{N}_]|[\p{L}\p{N}_]\.)\d+(?:\.\d+)*/gu;
 
+// The Hebrew words are thousand, million and billion.
+const FACTORS: Readonly<Record<string, number>> = { thousand: 1e3, million: 1e6, billion: 1e9, "\u05d0\u05dc\u05e3": 1e3, "\u05de\u05d9\u05dc\u05d9\u05d5\u05df": 1e6, "\u05de\u05d9\u05dc\u05d9\u05d0\u05e8\u05d3": 1e9 };
+const SCALE_WORD = Object.keys(FACTORS).join("|");
+const SCALED = new RegExp(`^(.*\\d) ?(${SCALE_WORD})$`, "i");
+const SCALE_AFTER = new RegExp(`^ ?(?:${SCALE_WORD})(?![\\p{L}\\p{N}_-])`, "iu");
+
+/** A figure as the text writes it, with a scale word after its digits: "0.2 million". */
+const withScale = (text: string, found: RegExpMatchArray): string => found[0] + (SCALE_AFTER.exec(text.slice(found.index! + found[0].length))?.[0] ?? "");
+
 function plainFigure(found: string): string {
+  const scaled = SCALED.exec(found);
+  // Twelve digits, because 1.1 times a million is not whole in binary.
+  if (scaled !== null) return String(Number((Number(plainFigure(scaled[1]!)) * FACTORS[scaled[2]!.toLowerCase()]!).toPrecision(12)));
   const plain = found.replaceAll(",", "").replace(/^0+(?=\d)/, "");
   return /^\d+\.\d+$/.test(plain) ? plain.replace(/\.?0+$/, "") : plain;
 }
@@ -439,69 +459,128 @@ const UNITS: ReadonlyMap<string, string> = new Map(UNIT_NAMES.flatMap((names) =>
 /** The unit or counted thing written right after a figure, when it is one this check knows. */
 const unitAfter = (text: string, end: number): string | undefined => UNITS.get(/^\s?(%|\p{L}+)/u.exec(text.slice(end, end + 20))?.[1]?.toLowerCase() ?? "");
 
-const INSTANT = /\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)/g;
-const minuteOf = (instant: string): number => Math.floor(Date.parse(instant) / 60_000);
+// In Hebrew: about (a prefix, and a word), close to; almost; above, more than; below, less than.
+// A bare "over" is not one: "averaged over 7 days".
+const HEDGES = [
+  ["either", "about|around|roughly|approximately|approx\\.?|close to|~|(?<!\\p{L})\u05db-|(?<!\\p{L})(?:\u05d1\u05e2\u05e8\u05da|\u05e7\u05e8\u05d5\u05d1 \u05dc-?)"],
+  ["up", "(?:a (?:little|bit)|just|slightly|well) over|above|more than|(?<!\\p{L})(?:\u05de\u05e2\u05dc|\u05d9\u05d5\u05ea\u05e8 \u05de-?)"],
+  ["down", "nearly|almost|under|below|less than|(?<!\\p{L})(?:\u05db\u05de\u05e2\u05d8|\u05de\u05ea\u05d7\u05ea \u05dc-?|\u05e4\u05d7\u05d5\u05ea \u05de-?)"],
+] as const;
+type Hedge = (typeof HEDGES)[number][0];
+const HEDGE_PATTERNS = HEDGES.map(([side, words]) => [side, new RegExp(`(?<![\\p{L}\\p{N}_])(?:${words})\\s?$`, "iu")] as const);
 
-/** The claim without the times that are instants the shown text holds, in ISO form or as the owner's local time. */
-function withoutShownTimes(claimText: string, shown: string, owner: Owner): string {
-  const instants = shown.match(INSTANT) ?? [];
-  const minutes = new Set(instants.map(minuteOf));
-  const local = new Set(instants.flatMap((instant) => localStamp(new Date(instant), owner) ?? []));
-  const zone = owner.zoneLabel.replace(/[$()*+.?[\\\]^{|}]/g, "\\$&");
-  return claimText
-    .replace(INSTANT, (found) => (minutes.has(minuteOf(found)) ? " " : found))
-    .replace(new RegExp(`(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d)(?::\\d\\d)? ${zone}`, "g"), (found, time: string) => (local.has(`${time} ${owner.zoneLabel}`) ? " " : found));
+/** Which way a hedge right before a figure points: "nearly 79" is a little less, "above 90" more. */
+const hedgeBefore = (text: string): Hedge | undefined => HEDGE_PATTERNS.find(([, pattern]) => pattern.test(text))?.[0];
+
+/** How far a round figure such as 90 or 200,000 may be from the reading: its zeros may be exact. */
+const ROUND_SHARE = 0.05;
+
+/** Whether a reading rounds to a figure at the precision that figure is written with, on the side the hedge says. */
+function roundsTo(written: string, hedge: Hedge, reading: number): boolean {
+  const value = Number(plainFigure(written));
+  if (!(value > 0) || !Number.isFinite(reading)) return false;
+  if ((hedge === "up" && reading < value) || (hedge === "down" && reading > value)) return false;
+  const scaled = SCALED.exec(written);
+  const factor = scaled === null ? 1 : FACTORS[scaled[2]!.toLowerCase()]!;
+  const digits = (scaled?.[1] ?? written).replaceAll(",", "");
+  const step = factor / 10 ** (/\.(\d+)$/.exec(digits)?.[1]!.length ?? 0);
+  const within = (size: number) => Math.abs(reading - value) <= (size / 2) * (1 + 1e-9);
+  if (within(step)) return true;
+  const zeros = digits.includes(".") ? 0 : /0*$/.exec(digits)![0].length;
+  return within(step * 10 ** zeros) && Math.abs(reading - value) <= value * ROUND_SHARE;
+}
+
+const KEY_UNITS = [[/(?:ms|millis|milliseconds)$/i, "ms"], [/(?:Secs?|Seconds|_s|_secs?|_seconds)$/, "seconds"], [/hours$/i, "hours"], [/bytes$/i, "bytes"], [/(?:KB|_kb)$/, "kb"], [/(?:MB|_mb)$/, "mb"], [/(?:GB|_gb)$/, "gb"], [/(?:percent|pct)$/i, "percent"]] as const;
+
+/** The unit a result gives in the name of the field: "medianMs". */
+function unitOfKey(before: string): string | undefined {
+  const key = /"([\w.-]+)"\s*:\s*$/.exec(before)?.[1] ?? "";
+  return UNITS.get(KEY_UNITS.find(([pattern]) => pattern.test(key))?.[1] ?? "");
 }
 
 /** Whether a text holds a figure, not as a figure of some other unit or thing; a version counts by its first two numbers. */
-function holderOf(text: string): (written: string, unit: string | undefined) => boolean {
-  // A JSON list such as [1,200] reads both ways.
-  const seen = new Map<string, (string | undefined)[]>();
+function holderOf(text: string): (written: string, unit: string | undefined, hedge?: Hedge) => boolean {
+  const counts = withoutTimes(text);
+  // A date holds its year, though not as a number of things. A JSON list such as [1,200] reads both ways.
+  const readings: { value: number; unit: string | undefined }[] = [];
+  const seen = new Map<string, (string | undefined)[]>(yearsIn(text).map((year) => [year, ["year"]]));
   for (const pattern of [FIGURE, UNGROUPED_FIGURE]) {
-    for (const found of text.matchAll(pattern)) {
-      const figure = plainFigure(found[0]);
-      seen.set(figure, [...(seen.get(figure) ?? []), unitAfter(text, found.index + found[0].length)]);
+    for (const found of counts.matchAll(pattern)) {
+      const written = withScale(counts, found);
+      const figure = plainFigure(written);
+      const unit = unitAfter(counts, found.index + written.length);
+      seen.set(figure, [...(seen.get(figure) ?? []), unit]);
+      if (pattern === FIGURE) readings.push({ value: Number(figure), unit: unit ?? unitOfKey(counts.slice(Math.max(0, found.index - 80), found.index)) });
     }
   }
-  return (written, unit) => {
+  return (written, unit, hedge) => {
+    if (hedge !== undefined && readings.some((reading) => (reading.unit === undefined || reading.unit === unit) && roundsTo(written, hedge, reading.value))) return true;
     if (/^\d+\.\d+$/.test(written) && new RegExp(`(?<![\\d.])${written.replace(".", "\\.")}(?=\\.\\d)`).test(text)) return true;
     return (seen.get(plainFigure(written)) ?? []).some((other) => unit === undefined || other === undefined || other === unit);
   };
 }
 
-// A number spelled out in words is not checked.
 function figuresNotIn(text: string, shown: string, owner: Owner): { written: string; unit: string | undefined }[] {
   const holds = holderOf(shown);
-  const bare = withoutShownTimes(text, shown, owner);
-  return [...bare.matchAll(FIGURE)].flatMap((found) => {
-    const written = found[0];
+  const { rest: bare, unshown } = checkedTimes(text, shown, owner);
+  const unshownTimes = unshown.map((written) => ({ written, unit: undefined }));
+  const counts = [...bare.matchAll(FIGURE)].flatMap((found) => {
+    const written = withScale(bare, found);
     const end = found.index + written.length;
-    if (/^[.)](?:\s|$)/.test(bare.slice(end, end + 2)) && LIST_NUMBER.test(bare.slice(0, end))) return [];
+    if (/^[.)](?:\*\*)?(?:\s|$)/.test(bare.slice(end, end + 4)) && LIST_NUMBER.test(bare.slice(0, end))) return [];
     const unit = unitAfter(bare, end);
-    return holds(written, unit) ? [] : [{ written, unit }];
+    return holds(written, unit, hedgeBefore(bare.slice(0, found.index))) ? [] : [{ written, unit }];
   });
+  return [...unshownTimes, ...counts];
 }
 
+/** The figures a text writes in words that the shown text holds neither as a number nor in the same words. */
+function spelledFiguresNotIn(text: string, shown: string): SpelledFigure[] {
+  const figures = spelledFigures(text);
+  if (figures.length === 0) return [];
+  const holds = spelledHolderOf(shown);
+  return figures.filter((figure) => !holds(figure));
+}
+
+const wordsIn = (text: string): string => (text.toLowerCase().match(/[\p{L}\p{N}_-]+/gu) ?? []).join(" ");
+
+function spelledHolderOf(shown: string): (figure: SpelledFigure) => boolean {
+  const holds = holderOf(shown);
+  const words = ` ${wordsIn(shown)} `;
+  return ({ written, readings }) => words.includes(` ${wordsIn(written)} `) || readings.some(([figure, unit]) => holds(figure, unit === undefined ? undefined : (UNITS.get(unit) ?? unit)));
+}
+
+const shownToRun = (evidence: EvidenceView): string | undefined =>
+  evidence.readText === undefined ? undefined : [evidence.readText(), evidence.ownerInput, ...(evidence.earlierOwnerInputs ?? [])].join("\n");
+
 function unreadFigures(places: readonly (readonly [where: string, text: string])[], evidence: EvidenceView): string[] {
-  if (evidence.readText === undefined) return [];
-  const shown = [evidence.readText(), evidence.ownerInput, ...(evidence.earlierOwnerInputs ?? [])].join("\n");
+  const shown = shownToRun(evidence);
+  if (shown === undefined) return [];
   return places.flatMap(([where, text]) => {
-    const figures = [...new Set(figuresNotIn(text, shown, evidence.owner ?? resolveOwner()).map(({ written }) => written))];
+    const figures = [...new Set([...figuresNotIn(text, shown, evidence.owner ?? resolveOwner()), ...spelledFiguresNotIn(text, shown)].map(({ written }) => written))];
     return figures.length === 0 ? [] : [`${figures.join(" and ")} in ${where}`];
   });
 }
 
 const HEADLINE_REPLACED = "the headline was replaced with a claim from this answer: a claim was removed from the answer, or the headline holds a figure no read shows";
 
-// Only a finding's headline is ever replaced: a reply's summary is the whole answer, so it is only marked.
-function replacedHeadline(summary: string, claims: readonly { claim: MongoDBotClaim; relabelled: boolean }[], removed: number, evidence: EvidenceView): string | undefined {
-  const unread = (text: string) => unreadFigures([["", text]], evidence).length > 0;
-  if (claims.length === 0 || (removed === 0 && !unread(summary))) return undefined;
-  const clean = claims.filter(({ claim, relabelled }) => !relabelled && !unread(claim.text));
+/**
+ * A finding's summary when it holds a figure no read shows, or when a claim it may rest on was removed. A reply's summary
+ * is the whole answer, so it is only marked.
+ */
+function checkedHeadline(summary: string, claims: readonly { claim: MongoDBotClaim; relabelled: boolean }[], removed: number, evidence: EvidenceView): CheckedSummary | undefined {
+  // Digits only: a word such as "half" is too loose a reading to leave a sentence out for.
+  const shown = shownToRun(evidence);
+  const unread = (text: string) => (shown === undefined ? [] : figuresNotIn(text, shown, evidence.owner ?? resolveOwner()).map(({ written }) => written));
+  if (claims.length === 0) return undefined;
+  const clean = claims.filter(({ claim, relabelled }) => !relabelled && unread(claim.text).length === 0);
   const standing = clean.find(({ claim }) => claim.label !== "INFERRED") ?? clean[0];
-  const headline = standing?.claim.text ?? `Not shown by a read: ${claims[0]!.claim.text}`;
-  return headline === summary ? undefined : headline;
+  const opening = standing?.claim.text ?? `Not shown by a read: ${claims[0]!.claim.text}`;
+  return (removed > 0 ? claimAndAdvice : withoutUnreadFigures)(summary, opening, unread);
 }
+
+const leftOutNote = (figures: readonly string[]): string =>
+  `part of the summary was left out, because no read of this run shows ${figures.length === 1 ? "this figure" : "these figures"}: ${figures.join(" and ")}`;
 
 const unreadFigureNote = (places: readonly string[]): string[] => (places.length === 0 ? [] : [`no read of this run shows a figure here, so check it: ${places.join(", ")}`]);
 
@@ -515,10 +594,48 @@ function figuresNotCited(claimText: string, cited: readonly EvidenceRecord[], ev
   return figuresNotIn(claimText, cited.map((record) => shownText(record.id)).join("\n"), evidence.owner ?? resolveOwner());
 }
 
+/** The same for its figures in words. */
+function spelledFiguresNotCited(claimText: string, cited: readonly EvidenceRecord[], evidence: EvidenceView): SpelledFigure[] {
+  const { shownText } = evidence;
+  return shownText === undefined ? [] : spelledFiguresNotIn(claimText, cited.map((record) => shownText(record.id)).join("\n"));
+}
+
+/** Results that are MongoDBot's own notes, not a reading of anything. */
+const READS_NOTHING: ReadonlySet<string> = new Set([PROPOSE_WRITE_TOOL, ...PING_RECORD_TOOLS]);
+
+/** Different in the tool or in what was asked, and both live: MongoDBot's own records repeat what it already believed. */
+function hasTwoLiveReads(cited: readonly EvidenceRecord[]): boolean {
+  const reads = cited.filter((record) => isLiveReading(record) && !READS_NOTHING.has(record.tool));
+  return new Set(reads.map((record) => `${record.tool} ${record.argumentsDigest ?? ""}`)).size > 1;
+}
+
+const REPEATED_SHARE = 2 / 3;
+
+/**
+ * Whether a claim says what an earlier run wrote: a copy of it, whatever the claim cites, or, for a claim that cites the
+ * incident file, mostly its words, when nothing it cites shows them. A guess put in other words is not seen.
+ */
+function repeatsEarlierRun(claimText: string, cited: readonly EvidenceRecord[], evidence: EvidenceView): boolean {
+  const { shownText, earlierRunsText } = evidence;
+  const guessed = earlierRunsText?.() ?? "";
+  if (shownText === undefined || guessed === "") return false;
+  const shown = wordsOf(cited.map((record) => shownText(record.id)).join("\n"));
+  const words = [...wordsOf(claimText)];
+  const written = wordsOf(guessed);
+  const repeated = words.filter((word) => written.has(word));
+  if (repeated.filter((word) => !shown.has(word)).length < MIN_SHARED_WORDS) return false;
+  if (` ${wordsIn(guessed)} `.includes(` ${wordsIn(claimText)} `)) return true;
+  return cited.some((record) => record.tool === INCIDENT_FILE_TOOL) && repeated.length >= words.length * REPEATED_SHARE;
+}
+
+/** The "on shop.orders" between an index and its uses. */
+const ON_COLLECTION = /\s+(?:on|in|of) `?[\w-]+(?:\.[\w-]+)+`?(?=\s+(?:has|shows|recorded)\b)/gi;
+const COUNTED_DOCUMENTS = /^(?:the|total|documents?|docs?|rows?|records?)$/;
+
 function conflictingTotal(claimText: string, cited: readonly EvidenceRecord[], evidence: EvidenceView): boolean {
   const shownText = evidence.shownText;
   if (!shownText || !/\d/.test(claimText)) return false;
-  const text = withoutShownTimes(claimText, cited.map((record) => shownText(record.id)).join("\n"), evidence.owner ?? resolveOwner());
+  const { rest: text } = checkedTimes(claimText, cited.map((record) => shownText(record.id)).join("\n"), evidence.owner ?? resolveOwner());
   const fields = new Map<string, Set<number>>();
   for (const record of cited) {
     if (record.kind !== "observation") continue;
@@ -530,7 +647,8 @@ function conflictingTotal(claimText: string, cited: readonly EvidenceRecord[], e
   }
   if (!fields.size) return false;
   const readUnits = new Set(cited.flatMap((record) => [...shownText(record.id).matchAll(/"units"\s*:\s*"([kmgt]i?b)"/gi)].map((match) => match[1]!.toLowerCase())));
-  for (const match of text.matchAll(/\b([\w-]+)\s+(?:has|shows|recorded)\s+(\d[\d,]*)\s+(?:recorded )?(?:uses|accesses|reads)\b/gi)) {
+  const withoutPlace = text.replace(ON_COLLECTION, "");
+  for (const match of withoutPlace.matchAll(/\b([\w-]+)\s+(?:has|shows|recorded)\s+(\d[\d,]*)\s+(?:recorded )?(?:uses|accesses|reads)\b/gi)) {
     const counts = fields.get("accesses.ops:" + match[1]!);
     if (counts?.size !== 1 || !counts.has(Number(plainFigure(match[2]!)))) return true;
   }
@@ -538,11 +656,14 @@ function conflictingTotal(claimText: string, cited: readonly EvidenceRecord[], e
     const values = fields.get(name.toLowerCase());
     return values !== undefined && (values.size !== 1 || !values.has(Number(plainFigure(figure))));
   };
-  for (const match of text.matchAll(/\b([\w-]+)(?:\s+(totals?|count|has|have|holds?|contains?)(?:\s+is)?\s*[:=]?|\s*[:=])\s*(\d[\d,]*(?:\.\d+)?)/gi)) {
+  // "The document count" names no field: a read of one count holds it as "count" or "total".
+  const oneCount = (name: string, figure: string) =>
+    COUNTED_DOCUMENTS.test(name) && !fields.has(name) && ["count", "total"].some((field) => fields.has(field)) && !["count", "total"].some((field) => conflicts(field, figure));
+  for (const match of text.matchAll(/\b([\w-]+)(?:\s+(totals?|count|has|have|holds?|contains?)(?:\s+is)?(?:\s+not)?\s*[:=]?|\s*[:=])\s*(\d[\d,]*(?:\.\d+)?)/gi)) {
     const name = match[1]!.toLowerCase();
     if (conflicts(name, match[3]!)) return true;
     const named = match[2] === undefined || /^(?:totals?|count)$/i.test(match[2]);
-    if (named && !fields.has(name)) return true;
+    if (named && !fields.has(name) && !(match[2] !== undefined && oneCount(name, match[3]!))) return true;
     if (name === "never" || name === "not") return true;
     if (named || fields.has(name)) {
       const end = match.index + match[0].length;
@@ -555,9 +676,16 @@ function conflictingTotal(claimText: string, cited: readonly EvidenceRecord[], e
     }
   }
   for (const match of text.matchAll(/\b(\d[\d,]*(?:\.\d+)?)\s+([\w-]+)/gi)) {
-    if (conflicts(match[2]!, match[1]!)) return true;
+    // A hedged figure is not the field's own, and was checked as a rounded one.
+    if (hedgeBefore(text.slice(0, match.index)) === undefined && conflicts(match[2]!, match[1]!)) return true;
   }
   return false;
+}
+
+function unnamedCollection(claimText: string, cited: readonly EvidenceRecord[], evidence: EvidenceView): string | undefined {
+  const { shownText, databases } = evidence;
+  if (shownText === undefined || databases === undefined) return undefined;
+  return collectionNotNamed(claimText, cited.map((record) => ({ asked: record.asked ?? "", shown: shownText(record.id) })), databases());
 }
 
 function sourcesOf(cited: readonly EvidenceRecord[], claimText: string): MongoDBotClaimSource[] {
@@ -591,7 +719,7 @@ function supported(
   const sourced = { ...bare, ...(quote === undefined ? {} : { text: quote }), sources: sourcesOf(cited, quote ?? claim.text) };
   if (claim.label === "DOCUMENTED" && !cited.some(isDocsRecord)) return undefined;
   if (claim.label === "DOCUMENTED" && quote === undefined) return { ...sourced, label: "INFERRED" };
-  if (claim.label !== "INFERRED" && figuresNotCited(quote ?? claim.text, cited, evidence).length > 0) return { ...sourced, label: "INFERRED" };
+  if (claim.label !== "INFERRED" && figuresNotCited(quote ?? claim.text, cited, evidence).length + spelledFiguresNotCited(quote ?? claim.text, cited, evidence).length > 0) return { ...sourced, label: "INFERRED" };
   // A docs page is named by its URL in `sources`; `basis` stays the knowledge base's alone, the one value the Functions' schema accepts.
   return claim.label === "DOCUMENTED" && cited.some((record) => record.kind === "knowledge") ? { ...sourced, basis: KNOWLEDGE_BASE_BASIS } : sourced;
 }
@@ -790,12 +918,21 @@ function checkedResult(
     const cited = claim.evidenceIds.flatMap((id) => evidence.find(id) ?? []);
     const mismatch = passed.label === "MEASURED" && conflictingTotal(claim.text, cited, evidence);
     if (mismatch) passed = { ...passed, label: "INFERRED" };
+    const oneReadCause = passed.label === "MEASURED" && namesCause(claim.text) && !hasTwoLiveReads(cited);
+    if (oneReadCause) passed = { ...passed, label: "INFERRED" };
+    const repeated = passed.label === "MEASURED" && repeatsEarlierRun(claim.text, cited, evidence);
+    if (repeated) passed = { ...passed, label: "INFERRED" };
+    const unnamed = passed.label === "MEASURED" ? unnamedCollection(claim.text, cited, evidence) : undefined;
+    if (unnamed !== undefined) passed = { ...passed, label: "INFERRED" };
     const citesHelper = cited.some((record) => record.shown !== undefined);
     const relabelled = passed.label !== claim.label;
-    const inReport = holderOf(evidence.helperReport ?? "");
+    const report = evidence.helperReport ?? "";
+    const inReport = holderOf(report);
     const unquoted = relabelled && claim.label === "DOCUMENTED" && quoteIn(claim.text, cited) === undefined;
-    const reported = relabelled && !unquoted && !citesHelper && (evidence.helperReport ?? "") !== "" && figuresNotCited(claim.text, cited, evidence).some(({ written: figure, unit }) => inReport(figure, unit));
-    return [{ claim: passed, mismatch, cut: cut.has(index), relabelledFrom: relabelled ? claim.label : undefined, citesHelper, reported, unquoted }];
+    const reported =
+      relabelled && !unquoted && !oneReadCause && unnamed === undefined && !citesHelper && report !== "" &&
+      (figuresNotCited(claim.text, cited, evidence).some(({ written: figure, unit }) => inReport(figure, unit)) || spelledFiguresNotCited(claim.text, cited, evidence).some(spelledHolderOf(report)));
+    return [{ claim: passed, mismatch, oneReadCause, repeated, unnamed, cut: cut.has(index), relabelledFrom: relabelled ? claim.label : undefined, citesHelper, reported, unquoted }];
   });
   const claims = kept.map((entry) => entry.claim);
   const removed = result.claims.length - claims.length;
@@ -810,16 +947,18 @@ function checkedResult(
   const numbersOf = (wanted: (entry: (typeof kept)[number]) => boolean) => kept.flatMap((entry, index) => (wanted(entry) ? [index + 1] : []));
   const unquoted = numbersOf((entry) => entry.unquoted);
   const mismatches = numbersOf((entry) => entry.mismatch);
-  const helperLines = numbersOf((entry) => !entry.mismatch && entry.relabelledFrom !== undefined && entry.citesHelper && !entry.unquoted);
+  const oneReadCauses = numbersOf((entry) => entry.oneReadCause);
+  const repeated = numbersOf((entry) => entry.repeated);
+  const helperLines = numbersOf((entry) => !entry.mismatch && !entry.oneReadCause && entry.unnamed === undefined && entry.relabelledFrom !== undefined && entry.citesHelper && !entry.unquoted);
   const reported = numbersOf((entry) => entry.reported);
   const workedOut = ["MEASURED", "DOCUMENTED"].flatMap((label) => {
-    const numbers = numbersOf((entry) => entry.relabelledFrom === label && !entry.mismatch && !entry.citesHelper && !entry.reported && !entry.unquoted);
+    const numbers = numbersOf((entry) => entry.relabelledFrom === label && !entry.mismatch && !entry.oneReadCause && !entry.repeated && entry.unnamed === undefined && !entry.citesHelper && !entry.reported && !entry.unquoted);
     return numbers.length === 0 ? [] : [workedOutFigureNote(numbers, label)];
   });
   const headline =
-    kind === "finding" ? replacedHeadline(result.summary, kept.map((entry) => ({ claim: entry.claim, relabelled: entry.relabelledFrom !== undefined })), removed, evidence) : undefined;
+    kind === "finding" ? checkedHeadline(result.summary, kept.map((entry) => ({ claim: entry.claim, relabelled: entry.relabelledFrom !== undefined })), removed, evidence) : undefined;
   const marked: [string, string][] = [
-    ...(headline === undefined ? prose : prose.slice(1)),
+    ...(headline === undefined ? prose : [["the summary", headline.own] as [string, string], ...prose.slice(1)]),
     ...claims.flatMap((claim, index): [string, string][] => (claim.label === "INFERRED" && kept[index]!.relabelledFrom === undefined ? [[`claim ${index + 1}`, claim.text]] : [])),
   ];
   const notes = [
@@ -827,10 +966,14 @@ function checkedResult(
     ...(shortened.length === 0 ? [] : [cutNote(shortened)]),
     ...(unquoted.length === 0 ? [] : [unquotedNote(unquoted)]),
     ...(mismatches.length === 0 ? [] : [claimsNamed(mismatches) + " marked INFERRED because the cited fields do not confirm the stated totals"]),
+    ...(oneReadCauses.length === 0 ? [] : [oneReadCauseNote(oneReadCauses)]),
+    ...(repeated.length === 0 ? [] : [repeatedNote(repeated)]),
+    ...kept.flatMap(({ unnamed }, index) => (unnamed === undefined ? [] : [`claim ${index + 1} is INFERRED, not MEASURED: no read it cites names ${unnamed}`])),
     ...(helperLines.length === 0 ? [] : [unshownFigureNote(helperLines)]),
     ...(reported.length === 0 ? [] : [reportedFigureNote(reported)]),
     ...workedOut,
-    ...(headline === undefined ? [] : [HEADLINE_REPLACED]),
+    ...(headline?.opensWithClaim ? [HEADLINE_REPLACED] : []),
+    ...(headline === undefined || headline.leftOut.length === 0 ? [] : [leftOutNote(headline.leftOut)]),
     ...unreadFigureNote(unreadFigures(marked, evidence)),
   ];
   if (notes.length === 0) return { ...result, claims };
@@ -844,7 +987,7 @@ function checkedResult(
     }
     return unavailableResult(result.workId, unsupported, coverageGaps);
   }
-  return { ...result, ...(headline === undefined ? {} : { summary: boundText(headline, RESULT_LIMITS.summary) }), claims, coverageGaps };
+  return { ...result, ...(headline === undefined ? {} : { summary: boundText(headline.summary, RESULT_LIMITS.summary) }), claims, coverageGaps };
 }
 
 /**

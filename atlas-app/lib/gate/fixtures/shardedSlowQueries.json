@@ -1,0 +1,508 @@
+{
+ "note": "Slow query lines a real sharded cluster on MongoDB 9.0.9 wrote on 2026-12-26: two queries, each as the router (mongos, svc R) and the shards (svc S) logged it. Database and application renamed; session, cluster time, versions, feature flags and client addresses removed.",
+ "queries": {
+  "groupByCustomer": {
+   "router": {
+    "t": {
+     "$date": "2026-12-26T21:15:14.106+00:00"
+    },
+    "s": "I",
+    "c": "COMMAND",
+    "id": 51803,
+    "svc": "R",
+    "ctx": "conn1",
+    "msg": "Slow query",
+    "attr": {
+     "type": "command",
+     "isFromUserConnection": true,
+     "isFromPriorityPortConnection": false,
+     "ns": "shopdb.orders",
+     "appName": "checkout",
+     "queryShapeHash": "FF905ADDA09A8022F6E5B03F607E404CC708B4BF384EF9775554CEC24DCF384C",
+     "command": {
+      "aggregate": "orders",
+      "pipeline": [
+       {
+        "$match": {
+         "n": {
+          "$gte": 0
+         }
+        }
+       },
+       {
+        "$group": {
+         "_id": "$c",
+         "k": {
+          "$sum": "$n"
+         }
+        }
+       }
+      ],
+      "allowDiskUse": true,
+      "cursor": {},
+      "$db": "shopdb"
+     },
+     "opid": 51206,
+     "nShards": 2,
+     "keysExamined": 0,
+     "docsExamined": 0,
+     "fromPlanCache": true,
+     "nMatched": 0,
+     "nBatches": 1,
+     "nModified": 0,
+     "ninserted": 0,
+     "ndeleted": 0,
+     "nUpserted": 0,
+     "cursorExhausted": true,
+     "keysInserted": 0,
+     "keysDeleted": 0,
+     "numYields": 0,
+     "nreturned": 50,
+     "planRanker": "none",
+     "reslen": 1465,
+     "locks": {},
+     "readConcern": {
+      "level": "local",
+      "provenance": "implicitDefault"
+     },
+     "cpuNanos": 1231760,
+     "protocol": "op_msg",
+     "remoteOpWaitMillis": 148,
+     "numInterruptChecks": 65,
+     "priorityLowered": false,
+     "wasMarkedNonDeprioritizable": false,
+     "queues": {
+      "ingress": {},
+      "ingress_request": {},
+      "execution": {},
+      "writeThrottle": {}
+     },
+     "workingMillis": 149,
+     "durationMillis": 149
+    }
+   },
+   "shardA": {
+    "t": {
+     "$date": "2026-12-26T21:15:14.106+00:00"
+    },
+    "s": "I",
+    "c": "COMMAND",
+    "id": 51803,
+    "svc": "S",
+    "ctx": "conn1",
+    "msg": "Slow query",
+    "attr": {
+     "type": "command",
+     "isFromUserConnection": true,
+     "isFromPriorityPortConnection": false,
+     "ns": "shopdb.orders",
+     "appName": "checkout",
+     "command": {
+      "getMore": 5208074750189836464,
+      "collection": "orders",
+      "mayBypassReplicaSetWritesBlocking": false,
+      "isExternalClientOnRouter": true,
+      "staleConfigRetryAttempt": 0,
+      "$db": "shopdb"
+     },
+     "opid": 69695,
+     "originatingCommand": {
+      "aggregate": "orders",
+      "pipeline": [
+       {
+        "$match": {
+         "n": {
+          "$gte": 0
+         }
+        }
+       },
+       {
+        "$group": {
+         "_id": "$c",
+         "k": {
+          "$sum": "$n"
+         },
+         "$willBeMerged": false
+        }
+       }
+      ],
+      "allowDiskUse": true,
+      "cursor": {
+       "batchSize": 0
+      },
+      "originalQueryShapeHash": "FF905ADDA09A8022F6E5B03F607E404CC708B4BF384EF9775554CEC24DCF384C",
+      "needsMerge": true,
+      "needsSortedMerge": false,
+      "let": {},
+      "fromRouter": true,
+      "collation": {
+       "locale": "simple"
+      },
+      "readConcern": {
+       "level": "local",
+       "provenance": "implicitDefault"
+      },
+      "writeConcern": {
+       "w": "majority",
+       "wtimeout": 0,
+       "provenance": "implicitDefault"
+      },
+      "mayBypassReplicaSetWritesBlocking": false,
+      "isExternalClientOnRouter": true,
+      "staleConfigRetryAttempt": 0,
+      "$db": "shopdb"
+     },
+     "planSummary": "COLLSCAN",
+     "keysExamined": 0,
+     "docsExamined": 192000,
+     "nBatches": 1,
+     "cursorExhausted": true,
+     "numYields": 8,
+     "nreturned": 32,
+     "peakTrackedMemBytes": 3232,
+     "planCacheShapeHash": "9A85BBB6",
+     "queryHash": "9A85BBB6",
+     "planCacheKey": "8B088DFB",
+     "queryFramework": "sbe",
+     "planRanker": "none",
+     "reslen": 996,
+     "locks": {
+      "Global": {
+       "acquireCount": {
+        "r": 9
+       }
+      }
+     },
+     "readConcern": {
+      "level": "local",
+      "provenance": "implicitDefault"
+     },
+     "writeConcern": {
+      "w": "majority",
+      "wtimeout": 0,
+      "provenance": "implicitDefault"
+     },
+     "storage": {
+      "timeWaitingMicros": {
+       "storageEngineMicros": 30
+      }
+     },
+     "cpuNanos": 147691588,
+     "protocol": "op_msg",
+     "numInterruptChecks": 20,
+     "priorityLowered": false,
+     "wasMarkedNonDeprioritizable": false,
+     "queues": {
+      "ingress": {
+       "admissions": 1,
+       "totalTimeQueuedMicros": 0
+      },
+      "ingress_request": {},
+      "execution": {
+       "admissions": 10,
+       "totalTimeQueuedMicros": 0
+      },
+      "writeThrottle": {}
+     },
+     "workingMillis": 147,
+     "durationMillis": 147
+    }
+   },
+   "shardB": {
+    "t": {
+     "$date": "2026-12-26T21:15:14.046+00:00"
+    },
+    "s": "I",
+    "c": "COMMAND",
+    "id": 51803,
+    "svc": "S",
+    "ctx": "conn1",
+    "msg": "Slow query",
+    "attr": {
+     "type": "command",
+     "isFromUserConnection": true,
+     "isFromPriorityPortConnection": false,
+     "ns": "shopdb.orders",
+     "appName": "checkout",
+     "command": {
+      "getMore": 6911231993673650013,
+      "collection": "orders",
+      "mayBypassReplicaSetWritesBlocking": false,
+      "isExternalClientOnRouter": true,
+      "staleConfigRetryAttempt": 0,
+      "$db": "shopdb"
+     },
+     "opid": 72753,
+     "originatingCommand": {
+      "aggregate": "orders",
+      "pipeline": [
+       {
+        "$match": {
+         "n": {
+          "$gte": 0
+         }
+        }
+       },
+       {
+        "$group": {
+         "_id": "$c",
+         "k": {
+          "$sum": "$n"
+         },
+         "$willBeMerged": false
+        }
+       }
+      ],
+      "allowDiskUse": true,
+      "cursor": {
+       "batchSize": 0
+      },
+      "originalQueryShapeHash": "FF905ADDA09A8022F6E5B03F607E404CC708B4BF384EF9775554CEC24DCF384C",
+      "needsMerge": true,
+      "needsSortedMerge": false,
+      "let": {},
+      "fromRouter": true,
+      "collation": {
+       "locale": "simple"
+      },
+      "readConcern": {
+       "level": "local",
+       "provenance": "implicitDefault"
+      },
+      "writeConcern": {
+       "w": "majority",
+       "wtimeout": 0,
+       "provenance": "implicitDefault"
+      },
+      "mayBypassReplicaSetWritesBlocking": false,
+      "isExternalClientOnRouter": true,
+      "staleConfigRetryAttempt": 0,
+      "$db": "shopdb"
+     },
+     "planSummary": "COLLSCAN",
+     "keysExamined": 0,
+     "docsExamined": 108000,
+     "nBatches": 1,
+     "cursorExhausted": true,
+     "numYields": 5,
+     "nreturned": 18,
+     "peakTrackedMemBytes": 1818,
+     "planCacheShapeHash": "9A85BBB6",
+     "queryHash": "9A85BBB6",
+     "planCacheKey": "8B088DFB",
+     "queryFramework": "sbe",
+     "planRanker": "none",
+     "reslen": 646,
+     "locks": {
+      "Global": {
+       "acquireCount": {
+        "r": 6
+       }
+      }
+     },
+     "readConcern": {
+      "level": "local",
+      "provenance": "implicitDefault"
+     },
+     "writeConcern": {
+      "w": "majority",
+      "wtimeout": 0,
+      "provenance": "implicitDefault"
+     },
+     "storage": {
+      "timeWaitingMicros": {
+       "storageEngineMicros": 30
+      }
+     },
+     "cpuNanos": 88212449,
+     "protocol": "op_msg",
+     "numInterruptChecks": 14,
+     "priorityLowered": false,
+     "wasMarkedNonDeprioritizable": false,
+     "queues": {
+      "ingress": {
+       "admissions": 1,
+       "totalTimeQueuedMicros": 0
+      },
+      "ingress_request": {},
+      "execution": {
+       "admissions": 7,
+       "totalTimeQueuedMicros": 0
+      },
+      "writeThrottle": {}
+     },
+     "workingMillis": 88,
+     "durationMillis": 88
+    }
+   }
+  },
+  "indexedFind": {
+   "router": {
+    "t": {
+     "$date": "2026-12-26T21:15:01.842+00:00"
+    },
+    "s": "I",
+    "c": "COMMAND",
+    "id": 51803,
+    "svc": "R",
+    "ctx": "conn1",
+    "msg": "Slow query",
+    "attr": {
+     "type": "command",
+     "isFromUserConnection": true,
+     "isFromPriorityPortConnection": false,
+     "ns": "shopdb.orders",
+     "appName": "checkout",
+     "queryShapeHash": "4D49DEAB9174E6146ACEDDCA72B46904A01044E4179D2CF2A34283BF687DE819",
+     "command": {
+      "find": "orders",
+      "filter": {
+       "c": 7,
+       "s": {
+        "$regularExpression": {
+         "pattern": "9.*9.*1",
+         "options": ""
+        }
+       }
+      },
+      "$db": "shopdb"
+     },
+     "opid": 45058,
+     "nShards": 1,
+     "keysExamined": 0,
+     "docsExamined": 0,
+     "fromPlanCache": true,
+     "nMatched": 0,
+     "nBatches": 1,
+     "nModified": 0,
+     "ninserted": 0,
+     "ndeleted": 0,
+     "nUpserted": 0,
+     "cursorExhausted": true,
+     "keysInserted": 0,
+     "keysDeleted": 0,
+     "numYields": 0,
+     "nreturned": 60,
+     "planCacheShapeHash": "356AA603",
+     "queryHash": "356AA603",
+     "planRanker": "none",
+     "reslen": 5675,
+     "locks": {},
+     "readConcern": {
+      "level": "local",
+      "provenance": "implicitDefault"
+     },
+     "cpuNanos": 428562,
+     "protocol": "op_msg",
+     "remoteOpWaitMillis": 14,
+     "numInterruptChecks": 65,
+     "priorityLowered": false,
+     "wasMarkedNonDeprioritizable": false,
+     "queues": {
+      "ingress": {},
+      "ingress_request": {},
+      "execution": {},
+      "writeThrottle": {}
+     },
+     "workingMillis": 14,
+     "durationMillis": 14
+    }
+   },
+   "shardA": {
+    "t": {
+     "$date": "2026-12-26T21:15:01.841+00:00"
+    },
+    "s": "I",
+    "c": "COMMAND",
+    "id": 51803,
+    "svc": "S",
+    "ctx": "conn1",
+    "msg": "Slow query",
+    "attr": {
+     "type": "command",
+     "isFromUserConnection": true,
+     "isFromPriorityPortConnection": false,
+     "ns": "shopdb.orders",
+     "collectionType": "normal",
+     "appName": "checkout",
+     "command": {
+      "find": "orders",
+      "filter": {
+       "c": 7,
+       "s": {
+        "$regularExpression": {
+         "pattern": "9.*9.*1",
+         "options": ""
+        }
+       }
+      },
+      "originalQueryShapeHash": "4D49DEAB9174E6146ACEDDCA72B46904A01044E4179D2CF2A34283BF687DE819",
+      "readConcern": {
+       "level": "local",
+       "provenance": "implicitDefault"
+      },
+      "mayBypassReplicaSetWritesBlocking": false,
+      "isExternalClientOnRouter": true,
+      "staleConfigRetryAttempt": 0,
+      "$db": "shopdb"
+     },
+     "opid": 69667,
+     "planSummary": "IXSCAN { c: 1, s: 1 }",
+     "planningTimeMicros": 13890,
+     "keysExamined": 6001,
+     "docsExamined": 60,
+     "fromMultiPlanner": true,
+     "nBatches": 1,
+     "cursorExhausted": true,
+     "numYields": 0,
+     "nreturned": 60,
+     "planCacheShapeHash": "356AA603",
+     "queryHash": "356AA603",
+     "planCacheKey": "4644D1B9",
+     "queryFramework": "classic",
+     "planRanker": "mp",
+     "reslen": 5657,
+     "locks": {
+      "Global": {
+       "acquireCount": {
+        "r": 1
+       }
+      }
+     },
+     "readConcern": {
+      "level": "local",
+      "provenance": "implicitDefault"
+     },
+     "storage": {
+      "data": {
+       "bytesRead": 2161119,
+       "timeReadingMicros": 891
+      },
+      "timeWaitingMicros": {
+       "storageEngineMicros": 16
+      }
+     },
+     "cpuNanos": 13843131,
+     "protocol": "op_msg",
+     "numInterruptChecks": 5,
+     "priorityLowered": false,
+     "wasMarkedNonDeprioritizable": false,
+     "queues": {
+      "ingress": {
+       "admissions": 1,
+       "totalTimeQueuedMicros": 0
+      },
+      "ingress_request": {},
+      "execution": {
+       "admissions": 2,
+       "totalTimeQueuedMicros": 0
+      },
+      "writeThrottle": {}
+     },
+     "workingMillis": 14,
+     "durationMillis": 14
+    }
+   }
+  }
+ }
+}

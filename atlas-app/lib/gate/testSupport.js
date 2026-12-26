@@ -17,10 +17,13 @@ function matches(doc, filter) {
     const want = filter[key];
     if (want === null) return doc[key] === null || doc[key] === undefined;
     if (want !== null && typeof want === "object" && !(want instanceof Date)) {
+      if ("$lt" in want && "$gt" in want) return doc[key] < want.$lt && doc[key] > want.$gt;
       if ("$lt" in want) return doc[key] < want.$lt;
       if ("$ne" in want) return want.$ne === null ? doc[key] !== null && doc[key] !== undefined : doc[key] !== want.$ne;
       if ("$in" in want) return want.$in.indexOf(doc[key]) !== -1;
+      if ("$nin" in want) return want.$nin.indexOf(doc[key]) === -1;
       if ("$gt" in want) return doc[key] > want.$gt;
+      if ("$gte" in want) return doc[key] >= want.$gte;
       throw new Error("fake collection: unsupported operator in " + JSON.stringify(want));
     }
     return doc[key] === want;

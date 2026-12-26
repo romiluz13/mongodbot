@@ -153,7 +153,8 @@ test("the wrapper exports an async function, reads the mongodbot database only a
   await w.fn();
   assert.deepStrictEqual(w.calls.services, ["mongodb-atlas"]);
   assert.deepStrictEqual(w.calls.db, ["mongodbot"]);
-  assert.deepStrictEqual(Array.from(new Set(w.calls.collectionNames)).sort(), ["briefTicks", "findings", "follow_ups", "gateState", "maintenance_runs", "memory_health", "outbox", "pingRecord", "work", "write_approvals"]);
+  assert.deepStrictEqual(Array.from(new Set(w.calls.collectionNames)).sort(), ["briefTicks", "findings", "follow_ups", "gateState", "incidents", "maintenance_runs", "memory_health", "outbox", "pingRecord", "work", "write_approvals"]);
+  assert.strictEqual(typeof w.state.captured.clock.setTimeout, "function", "the extra reads of a run are bounded in time");
   assert.deepStrictEqual(w.calls.get, [], "the brief reads the findings store, never Atlas");
   assert.ok(!w.calls.values.includes("atlasSignalClientId") && !w.calls.values.includes("atlasSignalClientSecret"));
   assert.strictEqual(w.collections.ticks, undefined, "the gate's ticks stay the dead-man's signal");

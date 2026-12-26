@@ -230,15 +230,15 @@ function capacity(nodes, key, warn, critical) {
   const { latest, bad } = seriesCheck(nodes, key, "high", critical);
   const breach = bad || seriesCheck(nodes, key, "high", warn).bad;
   if (!breach) return { value: latest, severity: null };
-  const node = nodes.find((item) => item.name === breach.node);
-  return { latest, value: breach.value, severity: bad ? "critical" : "warn", node: node.name, average: roundTo(node[key], 1) };
+  const node = nodes.find((item) => item.processId === breach.processId);
+  return { latest, value: breach.value, severity: bad ? "critical" : "warn", node: node.name, processId: node.processId, average: roundTo(node[key], 1) };
 }
 
 // Connections against the tier's documented per-node maximum; a tier with no documented maximum is skipped, not guessed.
 function checkConnections(config, cluster, nodes) {
   const max = config.tierMaxConnections[cluster.tier];
   if (max === undefined) return { skipped: { check: "connections", reason: "unknown_tier", tier: cluster.tier, provider: cluster.provider } };
-  const { value: busiest, latest, severity, node, average } = capacity(nodes, "connections", max * config.connectionsWarnPercent / 100, max * config.connectionsCriticalPercent / 100);
+  const { value: busiest, latest, severity, node, processId, average } = capacity(nodes, "connections", max * config.connectionsWarnPercent / 100, max * config.connectionsCriticalPercent / 100);
   if (busiest === null) return { skipped: { check: "connections", reason: "no_data", tier: cluster.tier, provider: cluster.provider } };
   const percent = (busiest * 100) / max;
   if (severity === null) return { max, busiest, percent };
@@ -250,13 +250,13 @@ function checkConnections(config, cluster, nodes) {
       fingerprint: "vitals:" + config.clusterName + ":connections",
       severity,
       title: config.clusterName + " connections at " + roundTo(percent, 0) + "% of the " + max + " per-node maximum (" + cluster.tier + ")",
-      evidence: { tier: cluster.tier, maxConnections: max, connections: roundTo(busiest, 1), percent: roundTo(percent, 1), node, average4hConnections: average },
+      evidence: { tier: cluster.tier, maxConnections: max, connections: roundTo(busiest, 1), percent: roundTo(percent, 1), node, processId, average4hConnections: average },
     },
   };
 }
 
 function checkDisk(config, cluster, nodes) {
-  const { value: fullest, latest, severity, node, average } = capacity(nodes, "disk", config.diskWarnPercent, config.diskCriticalPercent);
+  const { value: fullest, latest, severity, node, processId, average } = capacity(nodes, "disk", config.diskWarnPercent, config.diskCriticalPercent);
   if (fullest === null) return { skipped: { check: "disk", reason: "no_data", tier: cluster.tier, provider: cluster.provider } };
   if (severity === null) return { percent: fullest };
   return {
@@ -265,7 +265,7 @@ function checkDisk(config, cluster, nodes) {
       fingerprint: "vitals:" + config.clusterName + ":disk",
       severity,
       title: config.clusterName + " disk " + roundTo(fullest, 0) + "% full",
-      evidence: { percent: roundTo(fullest, 1), node, average4hPercent: average },
+      evidence: { percent: roundTo(fullest, 1), node, processId, average4hPercent: average },
     },
   };
 }
@@ -282,7 +282,7 @@ function seriesCheck(nodes, key, direction, limit) {
     if (points.length === 0) return;
     const newest = points[points.length - 1];
     if (latest === null || worse(latest, newest)) latest = newest;
-    if (points.every(past) && (bad === null || worse(bad.value, newest))) bad = { node: node.name, value: newest, points };
+    if (points.every(past) && (bad === null || worse(bad.value, newest))) bad = { node: node.name, processId: node.processId, value: newest, points };
   });
   return { latest, bad };
 }
@@ -308,7 +308,7 @@ function targetingCheck(config, cluster, nodes, key, check, metric, thing) {
       title: warn
         ? head + "poor: " + value + " " + thing + " scanned per document returned on " + bad.node + ", at or over " + config.queryTargetingWarn + " for the last " + SUSTAINED_MINUTES + " minutes (Atlas alerts at " + config.queryTargetingWarn + "; ideal is close to 1)"
         : head + "above ideal: " + value + " " + thing + " scanned per document returned on " + bad.node + " for the last " + SUSTAINED_MINUTES + " minutes. A posture note: Atlas alerts at " + config.queryTargetingWarn + " and ideal is close to 1",
-      evidence: { metric, node: bad.node, value, points: bad.points.map((point) => roundTo(point, 0)), limit: warn ? config.queryTargetingWarn : config.queryTargetingNote, windowMinutes: SUSTAINED_MINUTES },
+      evidence: { metric, node: bad.node, processId: bad.processId, value, points: bad.points.map((point) => roundTo(point, 0)), limit: warn ? config.queryTargetingWarn : config.queryTargetingNote, windowMinutes: SUSTAINED_MINUTES },
     },
   };
 }
@@ -325,7 +325,7 @@ function lagCheck(config, cluster, nodes) {
       fingerprint: "vitals:" + config.clusterName + ":replication_lag",
       severity: critical.bad ? "critical" : "warn",
       title: config.clusterName + " replication lag is " + roundTo(bad.value, 0) + " s on " + bad.node + ", at or over " + config.replicationLagWarnSeconds + " s for the last " + SUSTAINED_MINUTES + " minutes. Fix: look at the secondary's load and the oplog window.",
-      evidence: { node: bad.node, seconds: roundTo(bad.value, 1), points: bad.points.map((point) => roundTo(point, 1)), warnSeconds: config.replicationLagWarnSeconds, windowMinutes: SUSTAINED_MINUTES },
+      evidence: { node: bad.node, processId: bad.processId, seconds: roundTo(bad.value, 1), points: bad.points.map((point) => roundTo(point, 1)), warnSeconds: config.replicationLagWarnSeconds, windowMinutes: SUSTAINED_MINUTES },
     },
   };
 }
@@ -343,7 +343,7 @@ function oplogCheck(config, cluster, nodes) {
       fingerprint: "vitals:" + config.clusterName + ":oplog_window",
       severity: critical.bad ? "critical" : "warn",
       title: config.clusterName + " oplog window is down to " + roundTo(hours(bad.value), 1) + " h on " + bad.node + ", under " + config.oplogWindowWarnHours + " h for the last " + SUSTAINED_MINUTES + " minutes. A secondary that falls behind longer than this needs a full resync.",
-      evidence: { node: bad.node, hours: roundTo(hours(bad.value), 1), points: bad.points.map((point) => roundTo(hours(point), 1)), warnHours: config.oplogWindowWarnHours, windowMinutes: SUSTAINED_MINUTES },
+      evidence: { node: bad.node, processId: bad.processId, hours: roundTo(hours(bad.value), 1), points: bad.points.map((point) => roundTo(hours(point), 1)), warnHours: config.oplogWindowWarnHours, windowMinutes: SUSTAINED_MINUTES },
     },
   };
 }
@@ -358,7 +358,7 @@ function cacheCheck(config, cluster, nodes) {
       fingerprint: "vitals:" + config.clusterName + ":cache_fill",
       severity: "warn",
       title: config.clusterName + " WiredTiger cache is " + roundTo(bad.value, 0) + "% full on " + bad.node + ", at or over " + config.cacheFillWarnPercent + "% for the last " + SUSTAINED_MINUTES + " minutes. This is occupancy only: eviction and waits were not measured",
-      evidence: { node: bad.node, percent: roundTo(bad.value, 1), points: bad.points.map((point) => roundTo(point, 1)), warnPercent: config.cacheFillWarnPercent, windowMinutes: SUSTAINED_MINUTES },
+      evidence: { node: bad.node, processId: bad.processId, percent: roundTo(bad.value, 1), points: bad.points.map((point) => roundTo(point, 1)), warnPercent: config.cacheFillWarnPercent, windowMinutes: SUSTAINED_MINUTES },
     },
   };
 }
@@ -410,7 +410,9 @@ async function read(deps, config, state, at) {
     if (!got.ok) return got;
     const facts = factsOf(got.averages);
     if (facts === null) return { ok: false, kind: "bad_response" };
+    // A router and a mongod on one machine have the same userAlias; the process id tells them apart.
     facts.name = atlasHost.userAlias;
+    facts.processId = atlasHost.id;
     facts.type = atlasHost.typeName;
     nodes.push(facts);
   }

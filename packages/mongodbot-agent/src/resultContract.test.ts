@@ -16,7 +16,7 @@
 
 // The result shape is
 // { kind, workId, summary, claims: [{ text, label, evidenceIds }],
-// coverageGaps, handoff? }. Labels are mongodb-diagnose R1's.
+// coverageGaps, handoff? }. Labels are those of rule R1 in mongodb-diagnose 1.1.
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -196,6 +196,23 @@ describe("RESULT_CONTRACT_PROMPT", () => {
   it("keeps the run's coverage of its own reading out of the claims, and a read time from standing for an event time", () => {
     expect(RESULT_CONTRACT_PROMPT).toContain("What this run read or did not read of its own results goes in coverageGaps, never in a claim.");
     expect(RESULT_CONTRACT_PROMPT).toContain("A time in a claim is the one held by the field the claim names: a section's read time is not the time of an event, a finding or a proposal in it.");
+  });
+
+  it("lets a claim about a cause be MEASURED only on two different live reads", () => {
+    expect(RESULT_CONTRACT_PROMPT).toContain("A claim that names a cause is MEASURED only when it cites two different live reads that agree (another tool or other arguments, never MongoDBot's own records); otherwise it is INFERRED.");
+  });
+
+  it("keeps a predicted number out of the summary, where a number no read shows costs a finding its sentence", () => {
+    expect(RESULT_CONTRACT_PROMPT).toContain("A number you predict goes in an INFERRED claim, never in the summary.");
+    expect(RESULT_CONTRACT_PROMPT).toContain("Copy figures, never round them, and write the zone after a time.");
+  });
+
+  it("orders the summary: what is wrong, likely cause, what to do, what waiting costs, unless the run's first line sets another form", () => {
+    expect(RESULT_CONTRACT_PROMPT).toContain('Write the summary in this order: what is wrong, the likely cause (say "likely" unless it is MEASURED), what to do now, what happens if you wait.');
+    expect(RESULT_CONTRACT_PROMPT).toContain('"CPU is 91% on shard-00-01, normally 34 to 41% at this hour. Likely cause: a new query on shop.orders, first seen 14:02 UTC, reading 79,812 documents per result. Do now: approve the index card. If you wait: checkout stays slow at peak."');
+    expect(RESULT_CONTRACT_PROMPT).toContain("Example, all invented:");
+    expect(RESULT_CONTRACT_PROMPT).toContain("When nothing is wrong, or the question is about something else, give the answer first and leave the rest out.");
+    expect(RESULT_CONTRACT_PROMPT).toContain("When the first line of the message sets another form, follow that form.");
   });
 
   it("says every claim except OPERATOR-PROVIDED needs an evidence id from this turn", () => {

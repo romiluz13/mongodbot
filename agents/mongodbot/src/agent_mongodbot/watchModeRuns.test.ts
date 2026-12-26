@@ -288,14 +288,13 @@ describe("the effective instructions", () => {
     ["a scheduled diagnosis run", "main", { kind: "alert_delta", workId: "w1" }],
     ["a chat run", "main", { kind: "chat", workId: "w2" }],
     ["the general-purpose subagent", "subagent", { kind: "chat", workId: "w3" }],
-  ] as const)("carry the labels, the no-write rule and the handoff rule in %s", async (_name, via, payload) => {
+  ] as const)("carry the labels, the no-write rule and the skill rule in %s", async (_name, via, payload) => {
     const { system } = (await drive(via, payload))[0]!;
 
     for (const label of ["MEASURED", "DOCUMENTED", "INFERRED", "OPERATOR-PROVIDED"]) {
       expect(system).toContain(label);
     }
     expect(system).toContain("You change nothing in MongoDB or Atlas yourself");
-    expect(system).toContain("Never run a full diagnosis or an executing probe");
     expect(system).toContain(
       "For every run, scheduled or chat, follow the watch-mode skill: its whole text is part of this prompt, so do not read its file first.",
     );

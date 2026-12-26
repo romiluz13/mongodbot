@@ -425,6 +425,13 @@ test("holds @opentelemetry/core at the pinned version, quoting what failed with 
   assert.match(m.state.runs[0].plan.held[0].reason, /core 3\.1\.2 .*"Cannot read properties of undefined \(reading 'now'\)"/);
 });
 
+test("holds the driver below the major that refuses the MCP server's ids", async () => {
+  const m = fakeMachine({ extraPins: { mongodb: "7.10.1" }, extraLatest: { mongodb: "8.0.0" } });
+  await runUpdate({ dryRun: false, effects: m.effects });
+  assert.equal(m.pins.mongodb, "7.10.1");
+  assert.match(m.state.runs[0].plan.held.find((dep) => dep.name === "mongodb").reason, /mcp-core 3\.6\.0 .*bson 7.*BSONVersionError.*every suite stayed green/);
+});
+
 test("a red record names the failing test titles, the first few in full and a count of the rest", async () => {
   const titles = Array.from({ length: 9 }, (_, i) => `the runbook states pinned version number ${i + 1} of the band exactly`);
   const m = fakeMachine({ failSuite: "atlas-app", failedTitles: titles });

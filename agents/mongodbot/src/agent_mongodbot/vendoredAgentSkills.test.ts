@@ -301,4 +301,11 @@ describe("the vendored official MongoDB skills", () => {
     for (const file of Object.keys(ADAPTATIONS)) expect(note, file).toContain(file);
     for (const name of OFFICIAL) expect(note, name).toMatch(new RegExp(`^\\| ${name} \\| \\d`, "m"));
   });
+
+  // mongodb-mcp-server 3.6.0 answers that the role is missing; releases up to 3.5.0 granted readWriteAnyDatabase.
+  it("asks for the role of a stream connection to be stated, and does not call read and write on every database a default", () => {
+    const shipped = readFileSync(path.join(skillsDir, "mongodb-atlas-stream-processing/SKILL.md"), "utf8");
+    expect(shipped).toContain("- `dbRoleToExecute` → always state it for a Cluster connection:");
+    expect(shipped).not.toContain("defaults to `{role: \"readWriteAnyDatabase\"");
+  });
 });
